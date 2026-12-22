@@ -1,12 +1,20 @@
 import { useId, useRef, useState } from 'react';
+import { PlacePicker } from './PlacePicker';
 
 // Used both to add an item and to edit one. `onSubmit` gets { text, on_date,
-// at_time } and resolves to true once saved.
+// at_time, place } and resolves to true once saved.
 export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
   const editing = Boolean(item);
   const [text, setText] = useState(item?.text || '');
   const [date, setDate] = useState(item?.on_date || '');
   const [time, setTime] = useState(item?.at_time || '');
+  const [place, setPlace] = useState(
+    item?.place_name
+      ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
+      : null
+  );
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeUnpicked, setPlaceUnpicked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const textInput = useRef(null);
   // A ref, not state: two clicks in the same tick both see the old state.
@@ -16,15 +24,26 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
   async function handleSubmit(e) {
     e.preventDefault();
     if (saving.current) return;
+    // Saving now would quietly drop the place they were in the middle of adding.
+    if (!place && placeQuery.trim()) {
+      setPlaceUnpicked(true);
+      return;
+    }
     saving.current = true;
     setSubmitting(true);
-    const ok = await onSubmit({ text, on_date: date || null, at_time: time || null });
+    const ok = await onSubmit({
+      text,
+      on_date: date || null,
+      at_time: time || null,
+      place,
+    });
     saving.current = false;
     setSubmitting(false);
     if (ok && !editing) {
       // The date stays, so a whole day can be typed in one go.
       setText('');
       setTime('');
+      setPlace(null);
       textInput.current?.focus();
     }
   }
@@ -64,6 +83,25 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
           />
         </div>
       </div>
+      <PlacePicker
+        id={`${id}-place`}
+        place={place}
+        query={placeQuery}
+        onQueryChange={(value) => {
+          setPlaceQuery(value);
+          setPlaceUnpicked(false);
+        }}
+        onPick={(picked) => {
+          setPlace(picked);
+          setPlaceQuery('');
+          setPlaceUnpicked(false);
+        }}
+      />
+      {placeUnpicked && (
+        <p className="error place-error" role="alert">
+          Press Find and pick the place, or empty the Place box.
+        </p>
+      )}
       <div className="plan-form-foot">
         {date || time ? (
           <button

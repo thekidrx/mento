@@ -9,6 +9,9 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'app.d
 const ADDED_COLUMNS = [
   { table: 'list_items', column: 'on_date', type: 'TEXT' },
   { table: 'list_items', column: 'at_time', type: 'TEXT' },
+  { table: 'list_items', column: 'place_name', type: 'TEXT' },
+  { table: 'list_items', column: 'place_lat', type: 'REAL' },
+  { table: 'list_items', column: 'place_lng', type: 'REAL' },
 ];
 
 function addMissingColumns(db) {

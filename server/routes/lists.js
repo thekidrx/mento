@@ -2,6 +2,7 @@ const express = require('express');
 
 const MAX_NAME_LENGTH = 60;
 const MAX_ITEM_LENGTH = 200;
+const MAX_PLACE_LENGTH = 200;
 
 const ITEM_SELECT = `SELECT list_items.*, users.display_name AS checked_by_name
   FROM list_items
@@ -36,6 +37,20 @@ function cleanWhen(body) {
     return { error: 'That time is not valid' };
   }
   return { date, time };
+}
+
+const isWithin = (value, limit) =>
+  typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
+
+// Reads the optional { name, lat, lng }. The three are saved together or not
+// at all. Returns { name, lat, lng } (all null when empty) or { error }.
+function cleanPlace(place) {
+  if (place === undefined || place === null) return { name: null, lat: null, lng: null };
+  const name = cleanText(place.name, MAX_PLACE_LENGTH);
+  if (name.problem || !isWithin(place.lat, 90) || !isWithin(place.lng, 180)) {
+    return { error: 'That place is not valid' };
+  }
+  return { name: name.value, lat: place.lat, lng: place.lng };
 }
 
 function createListsRouter(db) {
@@ -163,11 +178,24 @@ function createListsRouter(db) {
     if (text === null) return undefined;
     const when = cleanWhen(req.body);
     if (when.error) return res.status(400).json({ error: when.error });
+    const place = cleanPlace(req.body.place);
+    if (place.error) return res.status(400).json({ error: place.error });
     const inserted = db
       .prepare(
-        'INSERT INTO list_items (list_id, text, on_date, at_time, created_by) VALUES (?, ?, ?, ?, ?)'
+        `INSERT INTO list_items
+           (list_id, text, on_date, at_time, place_name, place_lat, place_lng, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(list.id, text, when.date, when.time, req.session.userId);
+      .run(
+        list.id,
+        text,
+        when.date,
+        when.time,
+        place.name,
+        place.lat,
+        place.lng,
+        req.session.userId
+      );
     return res.status(201).json(findItem(list.id, inserted.lastInsertRowid));
   });
 
@@ -186,12 +214,17 @@ function createListsRouter(db) {
       if (text === null) return undefined;
       const when = cleanWhen(req.body);
       if (when.error) return res.status(400).json({ error: when.error });
-      db.prepare('UPDATE list_items SET text = ?, on_date = ?, at_time = ? WHERE id = ?').run(
-        text,
-        when.date,
-        when.time,
-        item.id
-      );
+      // A page opened before places existed does not send one, and must not wipe it.
+      const place =
+        req.body.place === undefined
+          ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
+          : cleanPlace(req.body.place);
+      if (place.error) return res.status(400).json({ error: place.error });
+      db.prepare(
+        `UPDATE list_items
+         SET text = ?, on_date = ?, at_time = ?, place_name = ?, place_lat = ?, place_lng = ?
+         WHERE id = ?`
+      ).run(text, when.date, when.time, place.name, place.lat, place.lng, item.id);
       return res.json(findItem(list.id, item.id));
     }
     const { checked } = req.body;

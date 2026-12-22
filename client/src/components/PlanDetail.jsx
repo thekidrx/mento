@@ -8,9 +8,11 @@ import {
   groupByDay,
   splitTimeline,
 } from '../pages/timelineLogic';
-import { ArrowLeftIcon, CheckIcon, PencilIcon, TrashIcon } from './Icons';
+import { ArrowLeftIcon, CheckIcon, MapIcon, PencilIcon, PinIcon, TrashIcon } from './Icons';
 import { toDateKey } from './monthGridLogic';
+import { tripStops } from '../pages/tripLogic';
 import { PlanItemForm } from './PlanItemForm';
+import { TripMap } from './TripMap';
 import { useNow } from './useNow';
 import { useRefreshOnVisible } from './useRefreshOnVisible';
 
@@ -54,6 +56,7 @@ function PlanStatus({ timed, nowIds, nextIds, now }) {
 export function PlanDetail({ listId, onBack }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
+  const [showMap, setShowMap] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -157,6 +160,7 @@ export function PlanDetail({ listId, onBack }) {
   const days = groupByDay(timed);
   const { nowIds, nextIds } = findNowAndNext(timed, now);
   const today = toDateKey(now);
+  const stopCount = tripStops(timed).length;
 
   function renderItem(item) {
     const checked = Boolean(item.checked_at);
@@ -195,6 +199,12 @@ export function PlanDetail({ listId, onBack }) {
           </span>
           <span className="list-item-body">
             <span className="list-item-text">{item.text}</span>
+            {item.place_name && (
+              <span className="plan-place">
+                <PinIcon size={13} />
+                <span>{item.place_name}</span>
+              </span>
+            )}
             {isNow && <span className="plan-badge now">Now</span>}
             {isNext && <span className="plan-badge next">Next</span>}
             {checked && item.checked_by_name && (
@@ -294,6 +304,24 @@ export function PlanDetail({ listId, onBack }) {
       )}
 
       <PlanStatus timed={timed} nowIds={nowIds} nextIds={nextIds} now={now} />
+
+      {stopCount >= 2 && (
+        <button type="button" className="btn btn-soft trip-open" onClick={() => setShowMap(true)}>
+          <MapIcon size={18} />
+          <span>Trip map</span>
+        </button>
+      )}
+      {stopCount === 1 && (
+        <p className="trip-hint">Add a place to one more timed item to see your trip on a map.</p>
+      )}
+      {showMap && (
+        <TripMap
+          title={list.name}
+          items={list.items}
+          nowIds={nowIds}
+          onClose={() => setShowMap(false)}
+        />
+      )}
 
       <PlanItemForm onSubmit={(item) => run(() => api.addListItem(listId, item))} />
       {error && <p className="error" role="alert">{error}</p>}

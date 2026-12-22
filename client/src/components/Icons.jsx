@@ -163,6 +163,39 @@ export function CloseIcon(props) {
   );
 }
 
+export function PinIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </Icon>
+  );
+}
+
+export function MapIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M9 4.5L3.5 7v12.5L9 17l6 2.5 5.5-2.5V4.5L15 7 9 4.5zM9 4.5V17M15 7v12.5" />
+    </Icon>
+  );
+}
+
+export function PlayIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+    </Icon>
+  );
+}
+
+export function PauseIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M8.5 6v12M15.5 6v12" />
+    </Icon>
+  );
+}
+
 export function GamesIcon(props) {
   return (
     <Icon {...props}>

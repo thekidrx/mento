@@ -455,3 +455,49 @@ describe('timeline items', () => {
     });
   });
 });
+
+describe('item places', () => {
+  const MOMA = { name: 'MoMA, New York', lat: 40.7616124, lng: -73.9774992 };
+  let ryan;
+  let base;
+
+  beforeEach(async () => {
+    ryan = await loginAgent(createApp(setupTestDb()), 'ryan');
+    const created = await ryan.post('/api/lists').send({ name: 'NYC trip' });
+    base = `/api/lists/${created.body.id}/items`;
+  });
+
+  it('saves a place, and leaves it empty when not given', async () => {
+    const withPlace = await ryan.post(base).send({ text: 'Museum', place: MOMA });
+    expect(withPlace.status).toBe(201);
+    expect(withPlace.body).toMatchObject({
+      place_name: 'MoMA, New York', place_lat: 40.7616124, place_lng: -73.9774992,
+    });
+    const without = await ryan.post(base).send({ text: 'Nap' });
+    expect(without.body).toMatchObject({ place_name: null, place_lat: null, place_lng: null });
+  });
+
+  it('keeps the place on an edit that does not mention it, and removes it when asked', async () => {
+    const item = await ryan.post(base).send({ text: 'Museum', place: MOMA });
+    const url = `${base}/${item.body.id}`;
+    expect((await ryan.put(url).send({ text: 'Art' })).body.place_name).toBe('MoMA, New York');
+    expect((await ryan.put(url).send({ checked: true })).body.place_name).toBe('MoMA, New York');
+    expect((await ryan.put(url).send({ text: 'Art', place: null })).body).toMatchObject({
+      place_name: null, place_lat: null, place_lng: null,
+    });
+  });
+
+  it.each([
+    ['MoMA'], [[]], [{}],
+    [{ ...MOMA, name: ' ' }], [{ ...MOMA, name: 'a'.repeat(201) }],
+    [{ ...MOMA, lat: 91 }], [{ ...MOMA, lng: -181 }],
+    [{ ...MOMA, lat: '40' }], [{ ...MOMA, lat: null }],
+  ])('refuses the place %j on add and edit', async (place) => {
+    const added = await ryan.post(base).send({ text: 'Museum', place });
+    expect(added.status).toBe(400);
+    expect(added.body.error).toBe('That place is not valid');
+    const item = await ryan.post(base).send({ text: 'Museum', place: MOMA });
+    const edited = await ryan.put(`${base}/${item.body.id}`).send({ text: 'X', place });
+    expect(edited.status).toBe(400);
+  });
+});

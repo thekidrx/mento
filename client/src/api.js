@@ -65,7 +65,8 @@ export const api = {
   renameList: (id, name) =>
     request(`/lists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
   deleteList: (id) => request(`/lists/${id}`, { method: 'DELETE' }),
-  // An item is { text, on_date, at_time }; the last two are null for no time.
+  // An item is { text, on_date, at_time, place }. All but the text can be null;
+  // a place is { name, lat, lng }.
   addListItem: (listId, item) =>
     request(`/lists/${listId}/items`, { method: 'POST', body: JSON.stringify(item) }),
   updateListItem: (listId, itemId, item) =>
@@ -75,6 +76,7 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ checked }),
     }),
+  findPlaces: (query) => request(`/places?${new URLSearchParams({ q: query })}`),
   deleteListItem: (listId, itemId) =>
     request(`/lists/${listId}/items/${itemId}`, { method: 'DELETE' }),
   clearCheckedItems: (listId) => request(`/lists/${listId}/clear-checked`, { method: 'POST' }),

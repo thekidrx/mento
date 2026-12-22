@@ -6,6 +6,7 @@ const { createAuthRouter, requireAuth } = require('./auth');
 const { createEventsRouter } = require('./routes/events');
 const { createNotesRouter } = require('./routes/notes');
 const { createListsRouter } = require('./routes/lists');
+const { createPlacesRouter } = require('./routes/places');
 const { createPhotosRouter, photosBodyError } = require('./routes/photos');
 const { createBoothRouter } = require('./routes/booth');
 const { createWordleRouter } = require('./routes/wordle');
@@ -55,6 +56,11 @@ function createApp(db, options = {}) {
   app.use('/api/events', requireAuth, createEventsRouter(db));
   app.use('/api/notes', requireAuth, createNotesRouter(db));
   app.use('/api/lists', requireAuth, createListsRouter(db));
+  app.use(
+    '/api/places',
+    requireAuth,
+    createPlacesRouter({ fetch: options.placesFetch, now: options.now })
+  );
   app.use('/api/wordle', requireAuth, createWordleRouter(db));
   app.use('/api/users', requireAuth, createUsersRouter(db));
   app.use('/api/sudoku', requireAuth, createSudokuRouter(db));

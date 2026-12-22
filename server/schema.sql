@@ -69,7 +69,10 @@ CREATE TABLE IF NOT EXISTS list_items (
   checked_by INTEGER REFERENCES users(id),
   checked_at TEXT,
   on_date TEXT,
-  at_time TEXT
+  at_time TEXT,
+  place_name TEXT,
+  place_lat REAL,
+  place_lng REAL
 );
 
 CREATE TABLE IF NOT EXISTS photos (

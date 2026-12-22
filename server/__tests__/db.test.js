@@ -57,9 +57,31 @@ describe('upgrading a database that already holds lists', () => {
       const db = createDb(file);
       expect(db.prepare('SELECT * FROM lists').all()).toEqual(listsBefore);
       expect(db.prepare('SELECT * FROM list_items').all()).toEqual(
-        itemsBefore.map((item) => ({ ...item, on_date: null, at_time: null }))
+        itemsBefore.map((item) => ({
+          ...item,
+          on_date: null,
+          at_time: null,
+          place_name: null,
+          place_lat: null,
+          place_lng: null,
+        }))
       );
       db.close();
     }
+  });
+
+  it('adds places to a database that already has dates and times', () => {
+    const old = new Database(file);
+    old.exec(OLD_SCHEMA);
+    old.exec(`ALTER TABLE list_items ADD COLUMN on_date TEXT;
+      ALTER TABLE list_items ADD COLUMN at_time TEXT;
+      UPDATE list_items SET on_date = '2027-01-15', at_time = '13:00' WHERE id = 1;`);
+    old.close();
+
+    const db = createDb(file);
+    expect(db.prepare('SELECT * FROM list_items WHERE id = 1').get()).toMatchObject({
+      text: 'Milk', on_date: '2027-01-15', at_time: '13:00', place_name: null, place_lat: null,
+    });
+    db.close();
   });
 });

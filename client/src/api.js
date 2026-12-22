@@ -65,8 +65,11 @@ export const api = {
   renameList: (id, name) =>
     request(`/lists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
   deleteList: (id) => request(`/lists/${id}`, { method: 'DELETE' }),
-  addListItem: (listId, text) =>
-    request(`/lists/${listId}/items`, { method: 'POST', body: JSON.stringify({ text }) }),
+  // An item is { text, on_date, at_time }; the last two are null for no time.
+  addListItem: (listId, item) =>
+    request(`/lists/${listId}/items`, { method: 'POST', body: JSON.stringify(item) }),
+  updateListItem: (listId, itemId, item) =>
+    request(`/lists/${listId}/items/${itemId}`, { method: 'PUT', body: JSON.stringify(item) }),
   setListItemChecked: (listId, itemId, checked) =>
     request(`/lists/${listId}/items/${itemId}`, {
       method: 'PUT',

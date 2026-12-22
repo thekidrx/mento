@@ -1,28 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { missingKind, splitItems } from '../pages/listsLogic';
+import {
+  findNowAndNext,
+  formatDay,
+  formatTime,
+  groupByDay,
+  splitTimeline,
+} from '../pages/timelineLogic';
 import { ArrowLeftIcon, CheckIcon, PencilIcon, TrashIcon } from './Icons';
+import { toDateKey } from './monthGridLogic';
+import { PlanItemForm } from './PlanItemForm';
+import { useNow } from './useNow';
 import { useRefreshOnVisible } from './useRefreshOnVisible';
 
 function deleteQuestion(itemCount) {
-  if (itemCount === 0) return 'Delete this list?';
-  if (itemCount === 1) return 'Delete this list and its 1 item?';
-  return `Delete this list and its ${itemCount} items?`;
+  if (itemCount === 0) return 'Delete this plan?';
+  if (itemCount === 1) return 'Delete this plan and its 1 item?';
+  return `Delete this plan and its ${itemCount} items?`;
 }
 
-export function ListDetail({ listId, onBack }) {
+// "Now" and "Next" in words, so they are visible without scrolling a long trip.
+function PlanStatus({ timed, nowIds, nextIds, now }) {
+  const current = timed.filter((item) => nowIds.has(item.id));
+  const next = timed.filter((item) => nextIds.has(item.id));
+  if (current.length === 0 && next.length === 0) return null;
+  const names = (items) => items.map((item) => item.text).join(', ');
+  const nextIsToday = next.length > 0 && next[0].on_date === toDateKey(now);
+  return (
+    <div className="plan-status card">
+      {current.length > 0 && (
+        <div className="plan-status-row">
+          <span className="plan-badge now">Now</span>
+          <span className="plan-status-text">{names(current)}</span>
+        </div>
+      )}
+      {next.length > 0 && (
+        <div className="plan-status-row">
+          <span className="plan-badge next">Next</span>
+          <span className="plan-status-text">
+            {names(next)}
+            <span className="plan-status-when">
+              {nextIsToday ? '' : `${formatDay(next[0].on_date, now)}, `}
+              {formatTime(next[0].at_time)}
+            </span>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PlanDetail({ listId, onBack }) {
   const [list, setList] = useState(null);
-  const [text, setText] = useState('');
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const addInput = useRef(null);
   // A ref, not state: two clicks in the same tick both see the old state.
-  const adding = useRef(false);
-
   const deleting = useRef(false);
+  const now = useNow();
 
   // keepError: set when reloading right after a failed action, so the
   // reload does not wipe the message explaining what went wrong.
@@ -33,7 +71,7 @@ export function ListDetail({ listId, onBack }) {
       return true;
     } catch (err) {
       if (missingKind(err) === 'list') {
-        onBack('That list was deleted.');
+        onBack('That plan was deleted.');
       } else {
         setError(err.message);
       }
@@ -57,7 +95,7 @@ export function ListDetail({ listId, onBack }) {
     } catch (err) {
       const missing = missingKind(err);
       if (missing === 'list') {
-        onBack('That list was deleted.');
+        onBack('That plan was deleted.');
         return false;
       }
       if (missing === 'item') {
@@ -72,18 +110,10 @@ export function ListDetail({ listId, onBack }) {
     }
   }
 
-  async function handleAdd(e) {
-    e.preventDefault();
-    if (adding.current) return;
-    adding.current = true;
-    setSubmitting(true);
-    const ok = await run(() => api.addListItem(listId, text));
-    adding.current = false;
-    setSubmitting(false);
-    if (ok) {
-      setText('');
-      if (addInput.current) addInput.current.focus();
-    }
+  async function handleEdit(itemId, changes) {
+    const ok = await run(() => api.updateListItem(listId, itemId, changes));
+    if (ok) setEditingId(null);
+    return ok;
   }
 
   async function handleRename(e) {
@@ -115,20 +145,45 @@ export function ListDetail({ listId, onBack }) {
       <div className="lists-page">
         <button type="button" className="list-back" onClick={() => onBack()}>
           <ArrowLeftIcon size={18} />
-          <span>Back to lists</span>
+          <span>Back to plans</span>
         </button>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
     );
   }
 
-  const { open, done } = splitItems(list.items);
+  const { timed, anytime } = splitTimeline(list.items);
+  const { open, done } = splitItems(anytime);
+  const days = groupByDay(timed);
+  const { nowIds, nextIds } = findNowAndNext(timed, now);
+  const today = toDateKey(now);
 
   function renderItem(item) {
     const checked = Boolean(item.checked_at);
+    const isNow = nowIds.has(item.id);
+    const isNext = nextIds.has(item.id);
+
+    if (editingId === item.id) {
+      return (
+        <li key={item.id} className="plan-editing">
+          <PlanItemForm
+            item={item}
+            onSubmit={(changes) => handleEdit(item.id, changes)}
+            onCancel={() => setEditingId(null)}
+            onDelete={() => run(() => api.deleteListItem(listId, item.id))}
+          />
+        </li>
+      );
+    }
+
+    const classes = ['list-item'];
+    if (item.on_date) classes.push('timed');
+    if (checked) classes.push('done');
+    if (isNow) classes.push('is-now');
     return (
-      <li key={item.id} className={`list-item${checked ? ' done' : ''}`}>
+      <li key={item.id} className={classes.join(' ')}>
         <label className="list-item-main">
+          {item.on_date && <span className="plan-time">{formatTime(item.at_time)}</span>}
           <input
             type="checkbox"
             className="sr-only"
@@ -140,6 +195,8 @@ export function ListDetail({ listId, onBack }) {
           </span>
           <span className="list-item-body">
             <span className="list-item-text">{item.text}</span>
+            {isNow && <span className="plan-badge now">Now</span>}
+            {isNext && <span className="plan-badge next">Next</span>}
             {checked && item.checked_by_name && (
               <span className="list-item-by">checked by {item.checked_by_name}</span>
             )}
@@ -147,12 +204,22 @@ export function ListDetail({ listId, onBack }) {
         </label>
         <button
           type="button"
-          className="icon-btn danger"
-          aria-label={`Delete ${item.text}`}
-          onClick={() => run(() => api.deleteListItem(listId, item.id))}
+          className="icon-btn"
+          aria-label={`Edit ${item.text}`}
+          onClick={() => setEditingId(item.id)}
         >
-          <TrashIcon size={16} />
+          <PencilIcon size={16} />
         </button>
+        {!item.on_date && (
+          <button
+            type="button"
+            className="icon-btn danger"
+            aria-label={`Delete ${item.text}`}
+            onClick={() => run(() => api.deleteListItem(listId, item.id))}
+          >
+            <TrashIcon size={16} />
+          </button>
+        )}
       </li>
     );
   }
@@ -161,12 +228,12 @@ export function ListDetail({ listId, onBack }) {
     <div className="lists-page">
       <button type="button" className="list-back" onClick={() => onBack()}>
         <ArrowLeftIcon size={18} />
-        <span>Back to lists</span>
+        <span>Back to plans</span>
       </button>
 
       {renaming ? (
         <form className="list-rename" onSubmit={handleRename}>
-          <label className="sr-only" htmlFor="list-rename-input">List name</label>
+          <label className="sr-only" htmlFor="list-rename-input">Plan name</label>
           <input
             id="list-rename-input"
             value={draftName}
@@ -188,7 +255,7 @@ export function ListDetail({ listId, onBack }) {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Rename list"
+            aria-label="Rename plan"
             onClick={() => {
               setDraftName(list.name);
               setConfirmingDelete(false);
@@ -200,7 +267,7 @@ export function ListDetail({ listId, onBack }) {
           <button
             type="button"
             className="icon-btn danger"
-            aria-label="Delete list"
+            aria-label="Delete plan"
             onClick={() => setConfirmingDelete(true)}
           >
             <TrashIcon size={18} />
@@ -209,7 +276,7 @@ export function ListDetail({ listId, onBack }) {
       )}
 
       {confirmingDelete && (
-        <div className="list-confirm card" role="alertdialog" aria-label="Delete list">
+        <div className="list-confirm card" role="alertdialog" aria-label="Delete plan">
           <p>{deleteQuestion(list.items.length)}</p>
           <div className="form-actions">
             <button type="button" className="btn btn-danger" onClick={handleDeleteList}>
@@ -226,30 +293,33 @@ export function ListDetail({ listId, onBack }) {
         </div>
       )}
 
-      <form className="list-create card" onSubmit={handleAdd}>
-        <label className="sr-only" htmlFor="new-item-text">New item</label>
-        <input
-          id="new-item-text"
-          ref={addInput}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Add an item…"
-          maxLength={200}
-          required
-        />
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          Add
-        </button>
-      </form>
+      <PlanStatus timed={timed} nowIds={nowIds} nextIds={nextIds} now={now} />
+
+      <PlanItemForm onSubmit={(item) => run(() => api.addListItem(listId, item))} />
       {error && <p className="error" role="alert">{error}</p>}
 
-      {list.items.length === 0 ? (
+      {list.items.length === 0 && (
         <p className="muted list-empty">Nothing here yet. Add the first item above.</p>
-      ) : (
-        <ul className="list-items card">
-          {open.map(renderItem)}
-          {done.map(renderItem)}
-        </ul>
+      )}
+
+      {days.map((day) => (
+        <section key={day.date} className="plan-day">
+          <h2 className="plan-heading">
+            {formatDay(day.date, now)}
+            {day.date === today && <span className="plan-today">Today</span>}
+          </h2>
+          <ul className="list-items plan-line card">{day.items.map(renderItem)}</ul>
+        </section>
+      ))}
+
+      {anytime.length > 0 && (
+        <section className="plan-day">
+          <h2 className="plan-heading">Anytime</h2>
+          <ul className="list-items card">
+            {open.map(renderItem)}
+            {done.map(renderItem)}
+          </ul>
+        </section>
       )}
 
       {done.length > 0 && (

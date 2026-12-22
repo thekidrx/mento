@@ -750,7 +750,7 @@ button.month-grid-cell:hover {
   overflow-wrap: anywhere;
 }
 
-/* ---------- Lists ---------- */
+/* ---------- Timeline (plans and checklists) ---------- */
 
 .lists-page {
   max-width: 680px;
@@ -961,6 +961,208 @@ button.month-grid-cell:hover {
 
 .list-clear {
   margin-top: 16px;
+}
+
+.plan-form {
+  padding: 12px;
+  margin-bottom: 16px;
+}
+
+.plan-form-when {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* iPhones give date and time fields their own size and centre the text. */
+.plan-form-when input {
+  min-width: 0;
+  padding: 11px 10px;
+  font-size: 1rem;
+  min-height: 48px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.plan-form-when input::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+.plan-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.plan-form-foot .form-actions {
+  margin-left: auto;
+}
+
+.plan-form-hint, .plan-form-clear {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.plan-form-clear {
+  padding: 6px 0;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.plan-form-delete {
+  color: var(--danger);
+}
+
+.plan-editing .plan-form {
+  margin: 0;
+}
+
+.plan-status {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius);
+}
+
+.plan-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.plan-status-row + .plan-status-row {
+  margin-top: 10px;
+}
+
+.plan-status-text {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.plan-status-when {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.plan-badge {
+  display: inline-block;
+  flex-shrink: 0;
+  min-width: 48px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.plan-badge.now {
+  background: var(--primary);
+  color: #fff;
+}
+
+.plan-badge.next {
+  background: var(--mint-100);
+  color: #2f6448;
+}
+
+.plan-day {
+  margin-top: 24px;
+}
+
+.plan-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 1.05rem;
+}
+
+.plan-today {
+  font-size: 0.8rem;
+  color: var(--primary);
+}
+
+.list-item.timed {
+  align-items: stretch;
+  border-top: none;
+}
+
+.list-item.timed > .icon-btn {
+  margin-top: 7px;
+}
+
+.list-item.timed .list-item-main {
+  position: relative;
+}
+
+.plan-time {
+  width: 70px;
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-item.timed .list-check {
+  position: relative;
+  z-index: 1;
+  border-radius: 50%;
+}
+
+/* The line joining the circles: 12px padding + 70px time + 12px gap + half
+   of the 24px circle. */
+.list-item.timed .list-item-main::before {
+  content: '';
+  position: absolute;
+  left: 105px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--pink-200);
+}
+
+.list-item.timed:first-child .list-item-main::before {
+  top: 24px;
+}
+
+.list-item.timed:last-child .list-item-main::before {
+  bottom: auto;
+  height: 24px;
+}
+
+.list-item.timed:only-child .list-item-main::before {
+  display: none;
+}
+
+.list-item.done .plan-time {
+  color: var(--muted);
+}
+
+.list-item.is-now {
+  border-radius: 12px;
+  background: var(--pink-50);
+}
+
+.list-item.is-now .list-check {
+  border-color: var(--primary);
+}
+
+.list-item.is-now .list-item-text {
+  font-weight: 700;
+}
+
+.list-item .plan-badge {
+  margin-top: 4px;
 }
 
 /* ---------- Photos ---------- */

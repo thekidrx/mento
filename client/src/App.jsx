@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Login } from './pages/Login';
 import { CalendarPage } from './pages/Calendar';
 import { NotesPage } from './pages/Notes';
-import { ListsPage } from './pages/Lists';
+import { TimelinePage } from './pages/Timeline';
 import { PhotosPage } from './pages/Photos';
 import { GamesPage } from './pages/Games';
 import { ForestSpirit } from './components/ForestSpirit';
 import {
   CalendarIcon,
   NotesIcon,
-  ListIcon,
+  TimelineIcon,
   PhotoIcon,
   GamesIcon,
   LogoutIcon,
@@ -19,7 +19,7 @@ import { api, setUnauthorizedHandler } from './api';
 const TABS = [
   { id: 'calendar', label: 'Calendar', Icon: CalendarIcon },
   { id: 'notes', label: 'Notes', Icon: NotesIcon },
-  { id: 'lists', label: 'Lists', Icon: ListIcon },
+  { id: 'timeline', label: 'Timeline', Icon: TimelineIcon },
   { id: 'photos', label: 'Photos', Icon: PhotoIcon },
   { id: 'games', label: 'Games', Icon: GamesIcon },
 ];
@@ -81,7 +81,7 @@ export function App() {
       <main className="page">
         {tab === 'calendar' && <CalendarPage />}
         {tab === 'notes' && <NotesPage currentUserId={user.id} />}
-        {tab === 'lists' && <ListsPage />}
+        {tab === 'timeline' && <TimelinePage />}
         {tab === 'photos' && <PhotosPage currentUserId={user.id} />}
         {tab === 'games' && <GamesPage currentUserId={user.id} />}
       </main>

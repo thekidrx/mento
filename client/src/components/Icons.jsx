@@ -102,10 +102,12 @@ export function BackspaceIcon(props) {
   );
 }
 
-export function ListIcon(props) {
+export function TimelineIcon(props) {
   return (
     <Icon {...props}>
-      <path d="M4 6.5l1.5 1.5L8 5M4 12.5l1.5 1.5L8 11M4 18.5l1.5 1.5L8 17M12 7h8M12 13h8M12 19h8" />
+      <circle cx="6" cy="5.5" r="2" />
+      <circle cx="6" cy="18.5" r="2" />
+      <path d="M6 7.5v9M12 5.5h8M12 12h6M12 18.5h8" />
     </Icon>
   );
 }

@@ -16,6 +16,28 @@ function cleanText(value, max) {
   return { value: trimmed };
 }
 
+function isRealDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+// Reads the optional date and time, which only make sense together. They are
+// kept exactly as typed, with no time zone, so 1:00 PM on a trip stays 1:00 PM.
+// Returns { date, time } (both null when empty) or { error }.
+function cleanWhen(body) {
+  const date = body.on_date || null;
+  const time = body.at_time || null;
+  if (!date && !time) return { date, time };
+  if (!time) return { error: 'Add a time too, or leave both empty' };
+  if (!date) return { error: 'Add a date too, or leave both empty' };
+  if (!isRealDate(date)) return { error: 'That date is not valid' };
+  if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+    return { error: 'That time is not valid' };
+  }
+  return { date, time };
+}
+
 function createListsRouter(db) {
   const router = express.Router();
 
@@ -44,12 +66,28 @@ function createListsRouter(db) {
     return result.value;
   }
 
+  // Sends the 400 and returns null when the item text is unusable.
+  function readItemText(req, res) {
+    const result = cleanText(req.body.text, MAX_ITEM_LENGTH);
+    if (result.problem === 'required') {
+      res.status(400).json({ error: 'Item text is required' });
+      return null;
+    }
+    if (result.problem === 'too_long') {
+      res.status(400).json({ error: `Item text must be ${MAX_ITEM_LENGTH} characters or fewer` });
+      return null;
+    }
+    return result.value;
+  }
+
   router.get('/', (req, res) => {
     const lists = db
       .prepare(
         `SELECT lists.*,
                 COUNT(list_items.id) AS item_count,
-                COUNT(list_items.checked_at) AS checked_count
+                COUNT(list_items.checked_at) AS checked_count,
+                MIN(list_items.on_date) AS first_date,
+                MAX(list_items.on_date) AS last_date
          FROM lists
          LEFT JOIN list_items ON list_items.list_id = lists.id
          GROUP BY lists.id
@@ -97,12 +135,17 @@ function createListsRouter(db) {
     if (!list) {
       return res.status(404).json({ error: 'List not found' });
     }
-    // Unchecked first in the order added, then checked with the most recent on top.
+    // The timeline first, by time whether checked or not. Then items with no
+    // time: unchecked in the order added, then checked with the most recent on top.
     const items = db
       .prepare(
         `${ITEM_SELECT}
          WHERE list_items.list_id = ?
-         ORDER BY (list_items.checked_at IS NOT NULL),
+         ORDER BY (list_items.on_date IS NULL),
+                  list_items.on_date,
+                  list_items.at_time,
+                  CASE WHEN list_items.on_date IS NOT NULL THEN list_items.id END,
+                  (list_items.checked_at IS NOT NULL),
                   CASE WHEN list_items.checked_at IS NULL THEN list_items.id END ASC,
                   list_items.checked_at DESC,
                   list_items.id DESC`
@@ -116,18 +159,15 @@ function createListsRouter(db) {
     if (!list) {
       return res.status(404).json({ error: 'List not found' });
     }
-    const result = cleanText(req.body.text, MAX_ITEM_LENGTH);
-    if (result.problem === 'required') {
-      return res.status(400).json({ error: 'Item text is required' });
-    }
-    if (result.problem === 'too_long') {
-      return res
-        .status(400)
-        .json({ error: `Item text must be ${MAX_ITEM_LENGTH} characters or fewer` });
-    }
+    const text = readItemText(req, res);
+    if (text === null) return undefined;
+    const when = cleanWhen(req.body);
+    if (when.error) return res.status(400).json({ error: when.error });
     const inserted = db
-      .prepare('INSERT INTO list_items (list_id, text, created_by) VALUES (?, ?, ?)')
-      .run(list.id, result.value, req.session.userId);
+      .prepare(
+        'INSERT INTO list_items (list_id, text, on_date, at_time, created_by) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(list.id, text, when.date, when.time, req.session.userId);
     return res.status(201).json(findItem(list.id, inserted.lastInsertRowid));
   });
 
@@ -139,6 +179,20 @@ function createListsRouter(db) {
     const item = findItem(list.id, req.params.itemId);
     if (!item) {
       return res.status(404).json({ error: 'Item not found' });
+    }
+    // An edit sends the text (with the date and time); a tick sends only `checked`.
+    if (req.body.text !== undefined) {
+      const text = readItemText(req, res);
+      if (text === null) return undefined;
+      const when = cleanWhen(req.body);
+      if (when.error) return res.status(400).json({ error: when.error });
+      db.prepare('UPDATE list_items SET text = ?, on_date = ?, at_time = ? WHERE id = ?').run(
+        text,
+        when.date,
+        when.time,
+        item.id
+      );
+      return res.json(findItem(list.id, item.id));
     }
     const { checked } = req.body;
     if (typeof checked !== 'boolean') {
@@ -176,8 +230,11 @@ function createListsRouter(db) {
     if (!list) {
       return res.status(404).json({ error: 'List not found' });
     }
+    // Timed items stay, so clearing the checklist never erases part of a plan.
     const result = db
-      .prepare('DELETE FROM list_items WHERE list_id = ? AND checked_at IS NOT NULL')
+      .prepare(
+        'DELETE FROM list_items WHERE list_id = ? AND checked_at IS NOT NULL AND on_date IS NULL'
+      )
       .run(list.id);
     return res.json({ ok: true, removed: result.changes });
   });

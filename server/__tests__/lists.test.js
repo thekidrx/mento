@@ -332,3 +332,126 @@ describe('list items API', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('timeline items', () => {
+  let db;
+  let ryan;
+  let sam;
+  let base;
+
+  const add = (body, agent = ryan) => agent.post(`${base}/items`).send(body);
+  const texts = async () => (await ryan.get(base)).body.items.map((i) => i.text);
+
+  beforeEach(async () => {
+    db = setupTestDb();
+    const app = createApp(db);
+    ryan = await loginAgent(app, 'ryan');
+    sam = await loginAgent(app, 'sam');
+    const created = await ryan.post('/api/lists').send({ name: 'NYC trip' });
+    base = `/api/lists/${created.body.id}`;
+  });
+
+  it('saves a date and time, and leaves both empty when not given', async () => {
+    const timed = await add({ text: 'Lunch', on_date: '2027-01-15', at_time: '13:00' });
+    expect(timed.status).toBe(201);
+    expect(timed.body).toMatchObject({ on_date: '2027-01-15', at_time: '13:00' });
+
+    const untimed = await add({ text: 'Chargers', on_date: '', at_time: '' });
+    expect(untimed.status).toBe(201);
+    expect(untimed.body).toMatchObject({ on_date: null, at_time: null });
+  });
+
+  it('returns timed items in time order however they were added, then the rest', async () => {
+    await add({ text: 'Chargers' });
+    await add({ text: 'Museum', on_date: '2027-01-16', at_time: '10:00' });
+    await add({ text: 'Lunch', on_date: '2027-01-15', at_time: '13:00' });
+    await add({ text: 'Train', on_date: '2027-01-15', at_time: '09:00' }, sam);
+    await add({ text: 'Coffee', on_date: '2027-01-15', at_time: '09:00' });
+    expect(await texts()).toEqual(['Train', 'Coffee', 'Lunch', 'Museum', 'Chargers']);
+  });
+
+  it('keeps a ticked timed item in its place', async () => {
+    const train = await add({ text: 'Train', on_date: '2027-01-15', at_time: '09:00' });
+    await add({ text: 'Lunch', on_date: '2027-01-15', at_time: '13:00' });
+    const res = await sam.put(`${base}/items/${train.body.id}`).send({ checked: true });
+    expect(res.body).toMatchObject({ checked_by_name: 'Sam', at_time: '09:00' });
+    expect(await texts()).toEqual(['Train', 'Lunch']);
+  });
+
+  it('never clears ticked items off the timeline', async () => {
+    const train = await add({ text: 'Train', on_date: '2027-01-15', at_time: '09:00' });
+    const pack = await add({ text: 'Pack' });
+    await ryan.put(`${base}/items/${train.body.id}`).send({ checked: true });
+    await ryan.put(`${base}/items/${pack.body.id}`).send({ checked: true });
+    const res = await ryan.post(`${base}/clear-checked`);
+    expect(res.body.removed).toBe(1);
+    expect(await texts()).toEqual(['Train']);
+  });
+
+  it('lets either person edit an item, keeping its tick', async () => {
+    const item = await add({ text: 'Lunch' });
+    const url = `${base}/items/${item.body.id}`;
+    await ryan.put(url).send({ checked: true });
+
+    const timed = await sam
+      .put(url)
+      .send({ text: ' Late lunch ', on_date: '2027-01-15', at_time: '14:30' });
+    expect(timed.status).toBe(200);
+    expect(timed.body).toMatchObject({
+      text: 'Late lunch',
+      on_date: '2027-01-15',
+      at_time: '14:30',
+      checked_by_name: 'Ryan',
+    });
+
+    const untimed = await sam.put(url).send({ text: 'Lunch', on_date: null, at_time: null });
+    expect(untimed.body).toMatchObject({ on_date: null, at_time: null });
+  });
+
+  it.each([
+    [{ on_date: '2027-01-15' }, 'Add a time too, or leave both empty'],
+    [{ at_time: '13:00' }, 'Add a date too, or leave both empty'],
+    [{ on_date: '2027-02-30', at_time: '13:00' }, 'That date is not valid'],
+    [{ on_date: '15/01/2027', at_time: '13:00' }, 'That date is not valid'],
+    [{ on_date: 20270115, at_time: '13:00' }, 'That date is not valid'],
+    [{ on_date: '2027-01-15', at_time: '24:00' }, 'That time is not valid'],
+    [{ on_date: '2027-01-15', at_time: '9:00' }, 'That time is not valid'],
+  ])('refuses %j on add and edit', async (when, error) => {
+    const added = await add({ text: 'Lunch', ...when });
+    expect(added.status).toBe(400);
+    expect(added.body.error).toBe(error);
+
+    const item = await add({ text: 'Lunch', on_date: '2027-01-15', at_time: '12:00' });
+    const edited = await ryan
+      .put(`${base}/items/${item.body.id}`)
+      .send({ text: 'Changed', ...when });
+    expect(edited.status).toBe(400);
+    expect(edited.body.error).toBe(error);
+    expect((await ryan.get(base)).body.items[0]).toMatchObject({
+      text: 'Lunch',
+      at_time: '12:00',
+    });
+  });
+
+  it('refuses an edit with no text', async () => {
+    const item = await add({ text: 'Lunch' });
+    const res = await ryan.put(`${base}/items/${item.body.id}`).send({ text: ' ' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Item text is required');
+  });
+
+  it('gives the overview the first and last dates', async () => {
+    await add({ text: 'Chargers' });
+    expect((await ryan.get('/api/lists')).body[0]).toMatchObject({
+      first_date: null,
+      last_date: null,
+    });
+    await add({ text: 'Museum', on_date: '2027-01-16', at_time: '10:00' });
+    await add({ text: 'Train', on_date: '2027-01-15', at_time: '09:00' });
+    expect((await ryan.get('/api/lists')).body[0]).toMatchObject({
+      first_date: '2027-01-15',
+      last_date: '2027-01-16',
+      item_count: 3,
+    });
+  });
+});

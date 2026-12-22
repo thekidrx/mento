@@ -64,8 +64,6 @@ describe('upgrading a database that already holds lists', () => {
           place_name: null,
           place_lat: null,
           place_lng: null,
-          photo_mode: null,
-          photo_id: null,
         }))
       );
       db.close();
@@ -82,8 +80,37 @@ describe('upgrading a database that already holds lists', () => {
 
     const db = createDb(file);
     expect(db.prepare('SELECT * FROM list_items WHERE id = 1').get()).toMatchObject({
-      text: 'Milk', on_date: '2027-01-15', at_time: '13:00', place_name: null, place_lat: null, photo_mode: null,
+      text: 'Milk', on_date: '2027-01-15', at_time: '13:00', place_name: null, place_lat: null,
     });
     db.close();
+  });
+
+  it('keeps the photo picked for an item when items get several', () => {
+    const old = new Database(file);
+    old.exec(OLD_SCHEMA);
+    old.exec(`CREATE TABLE photos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, file_key TEXT UNIQUE NOT NULL, taken_on TEXT NOT NULL,
+        caption TEXT, created_by INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE place_photos (place_key TEXT PRIMARY KEY);
+      INSERT INTO photos (file_key, taken_on, created_by) VALUES ('a', '2026-01-01', 1);
+      ALTER TABLE list_items ADD COLUMN photo_mode TEXT;
+      ALTER TABLE list_items ADD COLUMN photo_id INTEGER;
+      UPDATE list_items SET photo_mode = 'own', photo_id = 1 WHERE id = 1;
+      UPDATE list_items SET photo_mode = 'own', photo_id = 99 WHERE id = 2;
+      UPDATE list_items SET photo_mode = 'none' WHERE id = 3;`);
+    old.close();
+
+    for (let start = 0; start < 2; start += 1) {
+      const db = createDb(file);
+      expect(db.prepare('SELECT * FROM list_item_photos').all()).toEqual([
+        { item_id: 1, photo_id: 1, position: 0 },
+      ]);
+      expect(db.prepare('SELECT text FROM list_items').pluck().all()).toEqual([
+        'Milk', 'Eggs', 'Totoro',
+      ]);
+      expect(db.prepare('SELECT COUNT(*) FROM photos').pluck().get()).toBe(1);
+      db.close();
+    }
   });
 });

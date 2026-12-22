@@ -74,9 +74,13 @@ export function travelMs(from, to) {
   return Math.round(1500 + 3500 * Math.min(1, scale));
 }
 
-// How long to stay at a stop, in milliseconds: longer when there is a photo.
-export function stopMs(hasPhoto) {
-  return hasPhoto ? 6000 : 4000;
+// How long to stay at a stop, or on each of its pictures, in milliseconds.
+// A picture's time starts once it is fully on screen, so a slow connection or
+// phone does not use it up. One that takes too long to arrive is passed over.
+export function pictureMs(count, onScreen) {
+  if (count === 0) return 4000;
+  if (!onScreen) return 10000;
+  return count === 1 ? 4200 : 2700;
 }
 
 // Whether the map is drawing too slowly for the circling to look smooth.

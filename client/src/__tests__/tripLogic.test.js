@@ -6,9 +6,9 @@ import {
   isSamePlace,
   isTooSlow,
   linePrefix,
+  pictureMs,
   playback,
   routeLine,
-  stopMs,
   travelMs,
   tripStops,
 } from '../pages/tripLogic';
@@ -99,9 +99,15 @@ describe('groupStops', () => {
 });
 
 describe('at a stop', () => {
-  it('stays longer when there is a photo to look at', () => {
-    expect(stopMs(true)).toBe(6000);
-    expect(stopMs(false)).toBe(4000);
+  it('gives each picture its time once it is on screen', () => {
+    expect(pictureMs(0, false)).toBe(4000);
+    expect(pictureMs(1, true)).toBe(4200);
+    expect(pictureMs(3, true)).toBe(2700);
+  });
+
+  it('waits for a picture that is still loading, but not forever', () => {
+    expect(pictureMs(1, false)).toBe(10000);
+    expect(pictureMs(3, false)).toBe(10000);
   });
 
   it('notices when the map cannot keep up', () => {

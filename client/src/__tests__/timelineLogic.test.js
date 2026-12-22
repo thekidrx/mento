@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  addPictures,
   dateRangeLabel,
   findNowAndNext,
   formatDay,
@@ -101,5 +102,13 @@ describe('findNowAndNext', () => {
   it('skips a ticked item when choosing Next', () => {
     const items = [TRIP[0], item(2, '2027-01-15', '11:30', '2027-01-15 16:40:00'), TRIP[2]];
     expect(highlights(items, at(15, 10))).toEqual({ now: [1], next: [3] });
+  });
+});
+
+describe('addPictures', () => {
+  it('stops at ten pictures for one item', () => {
+    expect(addPictures([1, 2], ['a', 'b'])).toEqual({ kept: ['a', 'b'], left: 0 });
+    expect(addPictures(Array(9).fill(1), ['a', 'b', 'c'])).toEqual({ kept: ['a'], left: 2 });
+    expect(addPictures(Array(10).fill(1), ['a'])).toEqual({ kept: [], left: 1 });
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, thumbUrl } from '../api';
 import { missingKind, splitItems } from '../pages/listsLogic';
 import {
   findNowAndNext,
@@ -11,6 +11,7 @@ import {
 import { ArrowLeftIcon, CheckIcon, MapIcon, PencilIcon, PinIcon, TrashIcon } from './Icons';
 import { toDateKey } from './monthGridLogic';
 import { tripStops } from '../pages/tripLogic';
+import { PhotoViewer } from './PhotoViewer';
 import { PlanItemForm } from './PlanItemForm';
 import { TripMap } from './TripMap';
 import { useNow } from './useNow';
@@ -57,6 +58,7 @@ export function PlanDetail({ listId, onBack }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
   const [showMap, setShowMap] = useState(false);
+  const [viewing, setViewing] = useState(null); // { itemId, photoId }
   const [editingId, setEditingId] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -230,6 +232,20 @@ export function PlanDetail({ listId, onBack }) {
             <TrashIcon size={16} />
           </button>
         )}
+        {item.photos.length > 0 && (
+          <div className="item-thumbs">
+            {item.photos.map((photo, index) => (
+              <button
+                key={photo.id}
+                type="button"
+                aria-label={`Open picture ${index + 1} of ${item.text}`}
+                onClick={() => setViewing({ itemId: item.id, photoId: photo.id })}
+              >
+                <img src={thumbUrl(photo.id)} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )}
       </li>
     );
   }
@@ -316,11 +332,22 @@ export function PlanDetail({ listId, onBack }) {
       )}
       {showMap && (
         <TripMap
-          listId={listId}
           title={list.name}
           items={list.items}
           nowIds={nowIds}
           onClose={() => setShowMap(false)}
+        />
+      )}
+
+      {/* No current user: changing or deleting a photo is done in Photos. */}
+      {viewing && (
+        <PhotoViewer
+          photos={list.items.find((item) => item.id === viewing.itemId)?.photos || []}
+          photoId={viewing.photoId}
+          currentUserId={null}
+          onNavigate={(photoId) => setViewing({ ...viewing, photoId })}
+          onClose={() => setViewing(null)}
+          onChanged={loadList}
         />
       )}
 

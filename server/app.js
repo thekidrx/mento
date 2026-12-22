@@ -6,7 +6,6 @@ const { createAuthRouter, requireAuth } = require('./auth');
 const { createEventsRouter } = require('./routes/events');
 const { createNotesRouter } = require('./routes/notes');
 const { createListsRouter } = require('./routes/lists');
-const { createPlacePhotos } = require('./placePhotos');
 const { createPlacesRouter } = require('./routes/places');
 const { createPhotosRouter, photosBodyError } = require('./routes/photos');
 const { createBoothRouter } = require('./routes/booth');
@@ -56,9 +55,7 @@ function createApp(db, options = {}) {
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api/events', requireAuth, createEventsRouter(db));
   app.use('/api/notes', requireAuth, createNotesRouter(db));
-  app.use('/api/lists', requireAuth, createListsRouter(db, {
-    placePhotos: createPlacePhotos(db, { fetch: options.placePhotosFetch, now: options.now }),
-  }));
+  app.use('/api/lists', requireAuth, createListsRouter(db));
   app.use(
     '/api/places',
     requireAuth,

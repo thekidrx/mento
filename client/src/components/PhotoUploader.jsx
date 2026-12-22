@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
 import { toDateKey } from './monthGridLogic';
-import { resizeToJpeg } from '../pages/imageResize';
-import {
-  PHOTO_MAX_SIDE,
-  PHOTO_QUALITY,
-  THUMB_MAX_SIDE,
-  THUMB_QUALITY,
-  defaultTakenOn,
-  isUsableDate,
-} from '../pages/photosLogic';
+import { uploadPhotoFile } from '../pages/photoUpload';
+import { defaultTakenOn, isUsableDate } from '../pages/photosLogic';
 import { CloseIcon } from './Icons';
 
 // Holds the photos that were picked but not yet uploaded. Nothing is saved
@@ -79,11 +71,7 @@ export function PhotoUploader({ files, onUploaded, onDone }) {
         continue;
       }
       try {
-        const image = await resizeToJpeg(entry.file, PHOTO_MAX_SIDE, PHOTO_QUALITY);
-        const thumb = await resizeToJpeg(entry.file, THUMB_MAX_SIDE, THUMB_QUALITY);
-        await api.uploadPhoto({
-          image,
-          thumb,
+        await uploadPhotoFile(entry.file, {
           taken_on: entry.taken_on,
           caption: entry.caption,
         });

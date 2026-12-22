@@ -1,8 +1,10 @@
 const express = require('express');
+const { PHOTO_SELECT } = require('../photoStore');
 
 const MAX_NAME_LENGTH = 60;
 const MAX_ITEM_LENGTH = 200;
 const MAX_PLACE_LENGTH = 200;
+const MAX_ITEM_PHOTOS = 10;
 
 const ITEM_SELECT = `SELECT list_items.*, users.display_name AS checked_by_name
   FROM list_items
@@ -53,7 +55,7 @@ function cleanPlace(place) {
   return { name: name.value, lat: place.lat, lng: place.lng };
 }
 
-function createListsRouter(db, { placePhotos }) {
+function createListsRouter(db) {
   const router = express.Router();
 
   function findList(id) {
@@ -62,9 +64,30 @@ function createListsRouter(db, { placePhotos }) {
 
   // Looked up through its list so an item cannot be reached via another list's path.
   function findItem(listId, itemId) {
-    return db
+    const item = db
       .prepare(`${ITEM_SELECT} WHERE list_items.id = ? AND list_items.list_id = ?`)
       .get(itemId, listId);
+    return item && withPhotos(item);
+  }
+
+  function withPhotos(item) {
+    const photos = db
+      .prepare(
+        `${PHOTO_SELECT}
+         JOIN list_item_photos ON list_item_photos.photo_id = photos.id
+         WHERE list_item_photos.item_id = ?
+         ORDER BY list_item_photos.position`
+      )
+      .all(item.id);
+    return { ...item, photos };
+  }
+
+  function savePhotos(itemId, photoIds) {
+    db.prepare('DELETE FROM list_item_photos WHERE item_id = ?').run(itemId);
+    const insert = db.prepare(
+      'INSERT INTO list_item_photos (item_id, photo_id, position) VALUES (?, ?, ?)'
+    );
+    photoIds.forEach((photoId, position) => insert.run(itemId, photoId, position));
   }
 
   // Sends the 400 and returns null when the name is unusable.
@@ -95,18 +118,19 @@ function createListsRouter(db, { placePhotos }) {
     return result.value;
   }
 
-  // Reads which photo the trip map shows for an item: null for automatic,
-  // 'none', or { id } for one of their own. Returns { mode, id } or { error }.
-  function cleanPhoto(photo, item) {
-    if (photo === undefined || photo === null) return { mode: null, id: null };
-    if (photo === 'none') return { mode: 'none', id: null };
-    const { id } = photo;
-    // The item's current photo is always accepted: if it has been deleted
-    // since, that must not stop the rest of the item from being edited.
-    const exists =
-      Number.isInteger(id) &&
-      ((item && item.photo_id === id) || db.prepare('SELECT 1 FROM photos WHERE id = ?').get(id));
-    return exists ? { mode: 'own', id } : { error: 'That photo is not available' };
+  // Reads the ids of an item's pictures, in the order to show them. Returns
+  // { ids } or { error }.
+  function cleanPhotoIds(value) {
+    if (!Array.isArray(value) || !value.every(Number.isInteger)) {
+      return { error: 'Those pictures are not valid' };
+    }
+    const wanted = [...new Set(value)];
+    if (wanted.length > MAX_ITEM_PHOTOS) {
+      return { error: `An item can have up to ${MAX_ITEM_PHOTOS} pictures` };
+    }
+    // One deleted while the form was open must not stop the rest being saved.
+    const exists = db.prepare('SELECT 1 FROM photos WHERE id = ?');
+    return { ids: wanted.filter((id) => exists.get(id)) };
   }
 
   router.get('/', (req, res) => {
@@ -153,6 +177,9 @@ function createListsRouter(db, { placePhotos }) {
     }
     // Foreign keys are not enforced on this connection, so nothing cascades.
     db.transaction(() => {
+      db.prepare(
+        'DELETE FROM list_item_photos WHERE item_id IN (SELECT id FROM list_items WHERE list_id = ?)'
+      ).run(list.id);
       db.prepare('DELETE FROM list_items WHERE list_id = ?').run(list.id);
       db.prepare('DELETE FROM lists WHERE id = ?').run(list.id);
     })();
@@ -179,41 +206,9 @@ function createListsRouter(db, { placePhotos }) {
                   list_items.checked_at DESC,
                   list_items.id DESC`
       )
-      .all(list.id);
+      .all(list.id)
+      .map(withPhotos);
     return res.json({ ...list, items });
-  });
-
-  // The photo to show at each stop of the trip map, by item id. Stops without
-  // one are left out.
-  router.get('/:id/stop-photos', async (req, res, next) => {
-    try {
-      const list = findList(req.params.id);
-      if (!list) return res.status(404).json({ error: 'List not found' });
-      const stops = db
-        .prepare(
-          `SELECT list_items.*, photos.id AS own_photo_id, photos.caption
-           FROM list_items
-           LEFT JOIN photos ON photos.id = list_items.photo_id AND list_items.photo_mode = 'own'
-           WHERE list_items.list_id = ? AND on_date IS NOT NULL AND place_name IS NOT NULL
-             AND photo_mode IS NOT 'none'
-           ORDER BY on_date, at_time, list_items.id`
-        )
-        .all(list.id);
-      const automatic = stops
-        .filter((stop) => stop.own_photo_id === null)
-        .map((stop) => ({
-          id: stop.id, name: stop.place_name, lat: stop.place_lat, lng: stop.place_lng,
-        }));
-      const photos = await placePhotos.find(automatic);
-      for (const stop of stops) {
-        if (stop.own_photo_id !== null) {
-          photos[stop.id] = { source: 'own', photo_id: stop.own_photo_id, caption: stop.caption };
-        }
-      }
-      return res.json(photos);
-    } catch (err) {
-      return next(err);
-    }
   });
 
   router.post('/:id/items', (req, res) => {
@@ -227,16 +222,16 @@ function createListsRouter(db, { placePhotos }) {
     if (when.error) return res.status(400).json({ error: when.error });
     const place = cleanPlace(req.body.place);
     if (place.error) return res.status(400).json({ error: place.error });
-    const photo = cleanPhoto(place.name ? req.body.photo : null);
-    if (photo.error) return res.status(400).json({ error: photo.error });
-    const inserted = db
+    const photos = cleanPhotoIds(req.body.photo_ids === undefined ? [] : req.body.photo_ids);
+    if (photos.error) return res.status(400).json({ error: photos.error });
+    const insert = db
       .prepare(
         `INSERT INTO list_items
-           (list_id, text, on_date, at_time, place_name, place_lat, place_lng,
-            photo_mode, photo_id, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+           (list_id, text, on_date, at_time, place_name, place_lat, place_lng, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+    const itemId = db.transaction(() => {
+      const { lastInsertRowid } = insert.run(
         list.id,
         text,
         when.date,
@@ -244,11 +239,12 @@ function createListsRouter(db, { placePhotos }) {
         place.name,
         place.lat,
         place.lng,
-        photo.mode,
-        photo.id,
         req.session.userId
       );
-    return res.status(201).json(findItem(list.id, inserted.lastInsertRowid));
+      savePhotos(lastInsertRowid, photos.ids);
+      return lastInsertRowid;
+    })();
+    return res.status(201).json(findItem(list.id, itemId));
   });
 
   router.put('/:id/items/:itemId', (req, res) => {
@@ -272,18 +268,11 @@ function createListsRouter(db, { placePhotos }) {
           ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
           : cleanPlace(req.body.place);
       if (place.error) return res.status(400).json({ error: place.error });
-      let photo = { mode: null, id: null };
-      if (place.name) {
-        photo =
-          req.body.photo === undefined
-            ? { mode: item.photo_mode, id: item.photo_id }
-            : cleanPhoto(req.body.photo, item);
-      }
-      if (photo.error) return res.status(400).json({ error: photo.error });
+      const photos = req.body.photo_ids === undefined ? null : cleanPhotoIds(req.body.photo_ids);
+      if (photos?.error) return res.status(400).json({ error: photos.error });
       db.prepare(
         `UPDATE list_items
-         SET text = ?, on_date = ?, at_time = ?, place_name = ?, place_lat = ?, place_lng = ?,
-             photo_mode = ?, photo_id = ?
+         SET text = ?, on_date = ?, at_time = ?, place_name = ?, place_lat = ?, place_lng = ?
          WHERE id = ?`
       ).run(
         text,
@@ -292,10 +281,9 @@ function createListsRouter(db, { placePhotos }) {
         place.name,
         place.lat,
         place.lng,
-        photo.mode,
-        photo.id,
         item.id
       );
+      if (photos) savePhotos(item.id, photos.ids);
       return res.json(findItem(list.id, item.id));
     }
     const { checked } = req.body;
@@ -325,7 +313,10 @@ function createListsRouter(db, { placePhotos }) {
     if (!item) {
       return res.status(404).json({ error: 'Item not found' });
     }
-    db.prepare('DELETE FROM list_items WHERE id = ?').run(item.id);
+    db.transaction(() => {
+      db.prepare('DELETE FROM list_item_photos WHERE item_id = ?').run(item.id);
+      db.prepare('DELETE FROM list_items WHERE id = ?').run(item.id);
+    })();
     return res.json({ ok: true });
   });
 
@@ -335,12 +326,15 @@ function createListsRouter(db, { placePhotos }) {
       return res.status(404).json({ error: 'List not found' });
     }
     // Timed items stay, so clearing the checklist never erases part of a plan.
-    const result = db
-      .prepare(
-        'DELETE FROM list_items WHERE list_id = ? AND checked_at IS NOT NULL AND on_date IS NULL'
-      )
-      .run(list.id);
-    return res.json({ ok: true, removed: result.changes });
+    const cleared = 'list_id = ? AND checked_at IS NOT NULL AND on_date IS NULL';
+    const removed = db.transaction(() => {
+      db.prepare(
+        `DELETE FROM list_item_photos
+         WHERE item_id IN (SELECT id FROM list_items WHERE ${cleared})`
+      ).run(list.id);
+      return db.prepare(`DELETE FROM list_items WHERE ${cleared}`).run(list.id).changes;
+    })();
+    return res.json({ ok: true, removed });
   });
 
   return router;

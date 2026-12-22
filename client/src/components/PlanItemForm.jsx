@@ -1,9 +1,11 @@
 import { useId, useRef, useState } from 'react';
-import { PhotoChoice } from './PhotoChoice';
+import { uploadPhotoFile } from '../pages/photoUpload';
+import { defaultTakenOn } from '../pages/photosLogic';
+import { ItemPictures } from './ItemPictures';
 import { PlacePicker } from './PlacePicker';
 
 // Used both to add an item and to edit one. `onSubmit` gets { text, on_date,
-// at_time, place, photo } and resolves to true once saved.
+// at_time, place, photo_ids } and resolves to true once saved.
 export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
   const editing = Boolean(item);
   const [text, setText] = useState(item?.text || '');
@@ -14,9 +16,11 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
       ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
       : null
   );
-  const [photo, setPhoto] = useState(
-    item?.photo_mode === 'own' ? { id: item.photo_id } : item?.photo_mode || null
+  const [pictures, setPictures] = useState(() =>
+    (item?.photos || []).map(({ id: photoId }) => ({ id: photoId }))
   );
+  const [pictureError, setPictureError] = useState('');
+  const [uploading, setUploading] = useState('');
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeUnpicked, setPlaceUnpicked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -24,6 +28,35 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
   // A ref, not state: two clicks in the same tick both see the old state.
   const saving = useRef(false);
   const id = useId();
+
+  // Adds the new pictures to Photos and returns the ids of all of them, or
+  // null if one failed. Those already added are kept, so trying again does
+  // not add them twice.
+  async function savePictures() {
+    const saved = [...pictures];
+    const total = pictures.filter((picture) => picture.file).length;
+    let current = 0;
+    try {
+      for (const [index, { file, url }] of pictures.entries()) {
+        if (!file) continue;
+        current += 1;
+        setUploading(total > 1 ? `Adding picture ${current} of ${total}` : 'Adding picture');
+        const photo = await uploadPhotoFile(file, {
+          taken_on: defaultTakenOn(file.lastModified),
+          caption: '',
+        });
+        URL.revokeObjectURL(url);
+        saved[index] = { id: photo.id };
+      }
+      return saved.map((picture) => picture.id);
+    } catch (err) {
+      setPictureError(`A picture could not be added: ${err.message}`);
+      return null;
+    } finally {
+      setPictures(saved);
+      setUploading('');
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -35,13 +68,14 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
     }
     saving.current = true;
     setSubmitting(true);
-    const ok = await onSubmit({
+    setPictureError('');
+    const photoIds = await savePictures();
+    const ok = photoIds !== null && await onSubmit({
       text,
       on_date: date || null,
       at_time: time || null,
       place,
-      // "Our photos" with none picked is the same as not choosing.
-      photo: photo?.id === null ? null : photo,
+      photo_ids: photoIds,
     });
     saving.current = false;
     setSubmitting(false);
@@ -50,7 +84,7 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
       setText('');
       setTime('');
       setPlace(null);
-      setPhoto(null);
+      setPictures([]);
       textInput.current?.focus();
     }
   }
@@ -100,7 +134,6 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
         }}
         onPick={(picked) => {
           setPlace(picked);
-          setPhoto(null); // chosen for the old place
           setPlaceQuery('');
           setPlaceUnpicked(false);
         }}
@@ -110,7 +143,8 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
           Press Find and pick the place, or empty the Place box.
         </p>
       )}
-      {place && <PhotoChoice value={photo} onChange={setPhoto} />}
+      <ItemPictures pictures={pictures} onChange={setPictures} disabled={submitting} />
+      {pictureError && <p className="error place-error" role="alert">{pictureError}</p>}
       <div className="plan-form-foot">
         {date || time ? (
           <button
@@ -138,7 +172,7 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
             </>
           )}
           <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {editing ? 'Save' : 'Add'}
+            {uploading || (editing ? 'Save' : 'Add')}
           </button>
         </div>
       </div>

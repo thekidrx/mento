@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { api } from '../api';
+import { photoUrl } from '../api';
 import { dateRangeLabel, formatDay, formatTime } from '../pages/timelineLogic';
 import {
   START,
@@ -7,9 +7,9 @@ import {
   groupStops,
   isTooSlow,
   linePrefix,
+  pictureMs,
   playback,
   routeLine,
-  stopMs,
   travelMs,
   tripStops,
 } from '../pages/tripLogic';
@@ -22,7 +22,7 @@ import {
   PinIcon,
   PlayIcon,
 } from './Icons';
-import { StopPhoto, stopPhotoUrl } from './StopPhoto';
+import { StopPhoto } from './StopPhoto';
 
 // Free and needs no account: https://openfreemap.org
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright';
@@ -34,8 +34,10 @@ const STOP_VIEW = { zoom: 16, pitch: 58 };
 const FLAT_VIEW = { pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } };
 const TILT_MS = 1300;
 const PHOTO_DELAY_MS = 1000;
-const CIRCLE_DEGREES = 50;
-const CIRCLE_MS = 9000;
+// Long enough for a stop with ten pictures. Under half a turn, because the map
+// always turns the shortest way.
+const CIRCLE_DEGREES = 175;
+const CIRCLE_MS = 37000;
 const SPEED_CHECK_MS = 1500;
 // The part of the map the photo covers, which pushes the stop down below it.
 const PHOTO_SHARE = 0.5;
@@ -123,7 +125,7 @@ function addRoute(map, stops) {
   });
 }
 
-export function TripMap({ listId, title, items, nowIds, onClose }) {
+export function TripMap({ title, items, nowIds, onClose }) {
   // Fixed on opening, so a change by the other person cannot move the stops
   // in the middle of the animation.
   const [stops] = useState(() => tripStops(items));
@@ -135,7 +137,9 @@ export function TripMap({ listId, title, items, nowIds, onClose }) {
   const [attempt, setAttempt] = useState(0);
   const [tilesFailing, setTilesFailing] = useState(false);
   const [arrivedAt, setArrivedAt] = useState(START.index);
-  const [photos, setPhotos] = useState({});
+  const [brokenPhotos, setBrokenPhotos] = useState([]);
+  const [pictureIndex, setPictureIndex] = useState(0);
+  const [onScreenId, setOnScreenId] = useState(null); // the picture that has swung in
   const [photoOut, setPhotoOut] = useState(false); // long enough at the stop to show it
   const [photoHidden, setPhotoHidden] = useState(false);
   const tooSlow = useRef(false);
@@ -149,36 +153,19 @@ export function TripMap({ listId, title, items, nowIds, onClose }) {
   const ready = status === 'ready';
   const arrived = arrivedAt === trip.index;
   const stop = trip.index === -1 ? null : stops[trip.index];
-  const photo = stop ? photos[stop.id] : undefined;
-  const hasPhoto = Boolean(photo);
+  // A picture that will not load is treated as if it were not there.
+  const photosAt = (index) =>
+    (stops[index]?.photos || []).filter((photo) => !brokenPhotos.includes(photo.id));
+  const photos = photosAt(trip.index);
+  const photoCount = photos.length;
+  const shownIndex = Math.min(pictureIndex, Math.max(0, photoCount - 1));
+  const onScreen = photoHidden || (photoCount > 0 && photos[shownIndex].id === onScreenId);
+  const upcoming = photos[shownIndex + 1] || photosAt(trip.index + 1)[0];
 
+  // Fetches the next picture ahead of time, so it is ready when its turn comes.
   useEffect(() => {
-    let closed = false;
-    api
-      .getStopPhotos(listId)
-      .then((found) => {
-        if (!closed) setPhotos(found);
-      })
-      // The trip plays just as well without photos.
-      .catch((err) => console.warn('Trip photos could not load:', err.message));
-    return () => {
-      closed = true;
-    };
-  }, [listId]);
-
-  // Fetches the next photo ahead of time, so it is ready on arrival.
-  useEffect(() => {
-    const upcoming = photos[stops[trip.index + 1]?.id];
-    if (!upcoming) return;
-    const image = new Image();
-    image.referrerPolicy = 'no-referrer';
-    image.src = stopPhotoUrl(upcoming);
-  }, [photos, trip.index]);
-
-  // A picture that will not load is treated as if there were none.
-  function dropPhoto(id) {
-    setPhotos(({ [id]: dropped, ...rest }) => rest);
-  }
+    if (upcoming) new Image().src = photoUrl(upcoming.id);
+  }, [upcoming?.id]);
 
   // Take focus on open, hand it back on close, and stop the page behind scrolling.
   useEffect(() => {
@@ -361,16 +348,19 @@ export function TripMap({ listId, title, items, nowIds, onClose }) {
     return () => cancelAnimationFrame(frame);
   }, [trip.index, trip.finished, ready]);
 
-  // Stays a moment at each stop, then moves on.
+  // Shows each picture for a moment, then moves on to the next stop.
   useEffect(() => {
     if (!trip.playing || !arrived) return undefined;
-    const timer = setTimeout(() => dispatch({ type: 'next' }), stopMs(hasPhoto));
+    const timer = setTimeout(() => {
+      if (shownIndex < photoCount - 1) setPictureIndex(shownIndex + 1);
+      else dispatch({ type: 'next' });
+    }, pictureMs(photoCount, onScreen));
     return () => clearTimeout(timer);
-  }, [trip.playing, trip.index, arrived, hasPhoto]);
+  }, [trip.playing, trip.index, arrived, shownIndex, photoCount, onScreen]);
 
   // On arrival, moves in on the stop and tilts so the buildings rise. The stop
   // sits lower on the screen when a photo is about to cover the top.
-  const makeRoom = hasPhoto && !photoHidden;
+  const makeRoom = photoCount > 0 && !photoHidden;
   useEffect(() => {
     if (!ready || !arrived || trip.index === -1) return;
     const { map } = drawn.current;
@@ -387,6 +377,8 @@ export function TripMap({ listId, title, items, nowIds, onClose }) {
   useEffect(() => {
     setPhotoOut(false);
     setPhotoHidden(false);
+    setPictureIndex(0);
+    setOnScreenId(null);
     if (!arrived || trip.index === -1) return undefined;
     const timer = setTimeout(() => setPhotoOut(true), wantsLessMotion() ? 0 : PHOTO_DELAY_MS);
     return () => clearTimeout(timer);
@@ -475,23 +467,29 @@ export function TripMap({ listId, title, items, nowIds, onClose }) {
             </button>
           </div>
         )}
-        {photo && arrived && photoOut && !photoHidden && (
+        {photoCount > 0 && arrived && photoOut && !photoHidden && (
           <StopPhoto
-            key={stop.id}
-            photo={photo}
+            photos={photos}
+            index={shownIndex}
             alt={stop.place_name}
+            onPick={(index) => {
+              // Turning the pictures by hand, so the trip waits.
+              dispatch({ type: 'pause' });
+              setPictureIndex(index);
+            }}
             onHide={() => setPhotoHidden(true)}
-            onError={() => dropPhoto(stop.id)}
+            onShown={setOnScreenId}
+            onError={(id) => setBrokenPhotos((broken) => [...broken, id])}
           />
         )}
-        {photo && arrived && photoHidden && (
+        {photoCount > 0 && arrived && photoHidden && (
           <button
             type="button"
             className="btn btn-soft trip-photo-show"
             onClick={() => setPhotoHidden(false)}
           >
             <PhotoIcon size={18} />
-            <span>Show photo</span>
+            <span>{photoCount > 1 ? 'Show photos' : 'Show photo'}</span>
           </button>
         )}
         {ready && tilesFailing && (

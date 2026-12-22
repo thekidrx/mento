@@ -72,3 +72,12 @@ export function findNowAndNext(timed, now = new Date()) {
     new Set(timed.filter((i) => !i.checked_at && sortKey(i) === key).map((i) => i.id));
   return { nowIds: openAt(nowKey), nextIds: openAt(nextKey) };
 }
+
+export const MAX_ITEM_PICTURES = 10; // the server allows no more
+
+// Splits newly picked files into those an item still has room for and the
+// number that did not fit.
+export function addPictures(current, files) {
+  const kept = files.slice(0, Math.max(0, MAX_ITEM_PICTURES - current.length));
+  return { kept, left: files.length - kept.length };
+}

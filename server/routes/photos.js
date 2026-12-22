@@ -147,7 +147,10 @@ function createPhotosRouter(db, photosDir) {
     const row = findOwnPhoto(req, res);
     if (!row) return;
     // Row first: a leftover file is harmless, a row without its file is not.
-    db.prepare('DELETE FROM photos WHERE id = ?').run(row.id);
+    db.transaction(() => {
+      db.prepare('DELETE FROM list_item_photos WHERE photo_id = ?').run(row.id);
+      db.prepare('DELETE FROM photos WHERE id = ?').run(row.id);
+    })();
     // The photo is gone as far as anyone can tell once the row is. A file
     // that will not delete is logged, not reported as a failed delete.
     for (const file of Object.values(filePaths(row))) {

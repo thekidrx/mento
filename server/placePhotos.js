@@ -7,6 +7,7 @@ const WIKIPEDIA_URL = 'https://en.wikipedia.org/w/api.php';
 const COMMONS_URL = 'https://commons.wikimedia.org/w/api.php';
 const USER_AGENT = 'private-trip-planner/1.0';
 const TIMEOUT_MS = 8000;
+const TRIES = 3; // the connection sometimes stalls, and a fresh one then works
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_TITLES = 50; // the most one request may ask about
 const MAX_DISTANCE_KM = 2;
@@ -55,25 +56,41 @@ function createPlacePhotos(db, { fetch = globalThis.fetch, now = Date.now } = {}
   let failedAt = null;
   let queue = Promise.resolve();
 
-  async function ask(address, params) {
-    const url = new URL(address);
-    url.search = new URLSearchParams({
-      action: 'query', format: 'json', formatversion: '2', ...params,
-    }).toString();
+  async function download(url) {
     const response = await fetch(url.toString(), {
       headers: { 'User-Agent': USER_AGENT },
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`${url.hostname} answered ${response.status}`);
+    if (!response.ok) return { status: response.status };
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
-      if (size > MAX_RESPONSE_BYTES) throw new Error(`${url.hostname} sent too much`);
+      if (size > MAX_RESPONSE_BYTES) return { tooMuch: true };
       chunks.push(chunk);
     }
-    const { query } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return { text: Buffer.concat(chunks).toString('utf8') };
+  }
+
+  // Tries again only when no answer came. An answer like "too many requests"
+  // is final, because asking again straight away would make it worse.
+  async function ask(address, params) {
+    const url = new URL(address);
+    url.search = new URLSearchParams({
+      action: 'query', format: 'json', formatversion: '2', ...params,
+    }).toString();
+    let answer;
+    for (let attempt = 1; !answer; attempt += 1) {
+      try {
+        answer = await download(url);
+      } catch (err) {
+        if (attempt === TRIES) throw new Error(`${url.hostname}: ${err.message} (${TRIES} tries)`);
+      }
+    }
+    if (answer.status) throw new Error(`${url.hostname} answered ${answer.status}`);
+    if (answer.tooMuch) throw new Error(`${url.hostname} sent too much`);
+    const { query } = JSON.parse(answer.text);
     if (!query || !Array.isArray(query.pages)) {
       throw new Error(`${url.hostname} sent an unexpected answer`);
     }

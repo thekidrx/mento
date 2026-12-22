@@ -154,6 +154,28 @@ describe('photos for trip stops', () => {
     expect(await stopPhotos()).toHaveProperty(String(wikiItem.id));
   });
 
+  it('asks again when the connection stalls', async () => {
+    const working = reply;
+    let stalls = 2;
+    reply = (url) => {
+      if (stalls === 0) return working(url);
+      stalls -= 1;
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    const item = await add({ place: MOMA });
+    expect(await stopPhotos()).toHaveProperty(String(item.id));
+    expect(calls).toHaveLength(4);
+  });
+
+  it('gives up after three tries', async () => {
+    reply = () => {
+      throw new TypeError('fetch failed');
+    };
+    await add({ place: MOMA });
+    expect(await stopPhotos()).toEqual({});
+    expect(calls).toHaveLength(3);
+  });
+
   it('uses their own photo, or none, without asking Wikipedia', async () => {
     const own = await add({ place: MOMA, photo: { id: 1 } });
     const none = await add({ place: BRIDGE, photo: 'none' });

@@ -74,6 +74,16 @@ export function travelMs(from, to) {
   return Math.round(1500 + 3500 * Math.min(1, scale));
 }
 
+// How long to stay at a stop, in milliseconds: longer when there is a photo.
+export function stopMs(hasPhoto) {
+  return hasPhoto ? 6000 : 4000;
+}
+
+// Whether the map is drawing too slowly for the circling to look smooth.
+export function isTooSlow(framesDrawn, elapsedMs) {
+  return elapsedMs > 0 && (framesDrawn * 1000) / elapsedMs < 15;
+}
+
 export function groupStops(stops) {
   const groups = [];
   stops.forEach((stop, index) => {

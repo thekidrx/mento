@@ -1309,6 +1309,7 @@ button.month-grid-cell:hover {
 }
 
 .trip-map-stage {
+  container-type: size;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -1382,6 +1383,170 @@ button.month-grid-cell:hover {
   border-radius: 50%;
   background: var(--primary);
   box-shadow: 0 1px 5px rgba(61, 42, 51, 0.5);
+}
+
+.trip-photo {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  visibility: hidden;
+  perspective: 900px;
+  pointer-events: none;
+}
+
+.trip-photo.is-loaded {
+  visibility: visible;
+}
+
+.trip-photo-frame {
+  overflow: hidden;
+  border: 6px solid #fff;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(61, 42, 51, 0.4);
+  pointer-events: auto;
+}
+
+/* Sized from the map itself, so the stop below always stays in view. */
+.trip-photo-frame img {
+  display: block;
+  max-width: min(84vw, 520px);
+  max-width: min(84cqw, 520px);
+  max-height: 27vh;
+  max-height: 40cqh;
+  border-radius: 8px;
+}
+
+.trip-photo.is-loaded .trip-photo-frame {
+  animation:
+    trip-photo-in 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.1) both,
+    trip-photo-sway 7s 0.8s ease-in-out infinite alternate;
+}
+
+.trip-photo.is-loaded img {
+  animation: trip-photo-zoom 8s ease-out both;
+}
+
+@keyframes trip-photo-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) rotateY(-65deg) scale(0.7);
+  }
+  to {
+    transform: rotateY(-7deg) rotateX(2deg);
+  }
+}
+
+@keyframes trip-photo-sway {
+  from {
+    transform: rotateY(-7deg) rotateX(2deg);
+  }
+  to {
+    transform: rotateY(7deg) rotateX(-1deg);
+  }
+}
+
+@keyframes trip-photo-zoom {
+  to {
+    transform: scale(1.07);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-photo.is-loaded .trip-photo-frame,
+  .trip-photo.is-loaded img {
+    animation: none;
+  }
+}
+
+.trip-photo-credit {
+  max-width: 84%;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: auto;
+}
+
+/* Wraps rather than cutting off: the licence at the end has to be readable. */
+.trip-photo-credit a {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.trip-photo-show {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  background: var(--surface);
+}
+
+.photo-choice {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  border: none;
+}
+
+.photo-choice-modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--pink-50);
+}
+
+.photo-choice-mode {
+  flex: 1;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.photo-choice-mode.active {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--primary);
+}
+
+.photo-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+  max-height: 238px;
+  margin-top: 8px;
+  padding: 3px;
+  overflow-y: auto;
+}
+
+.photo-choice-photo {
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.photo-choice-photo.active {
+  box-shadow: 0 0 0 3px var(--primary);
+}
+
+.photo-choice-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .trip-map-panel {

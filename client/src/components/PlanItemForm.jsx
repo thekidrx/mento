@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from 'react';
+import { PhotoChoice } from './PhotoChoice';
 import { PlacePicker } from './PlacePicker';
 
 // Used both to add an item and to edit one. `onSubmit` gets { text, on_date,
-// at_time, place } and resolves to true once saved.
+// at_time, place, photo } and resolves to true once saved.
 export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
   const editing = Boolean(item);
   const [text, setText] = useState(item?.text || '');
@@ -12,6 +13,9 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
     item?.place_name
       ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
       : null
+  );
+  const [photo, setPhoto] = useState(
+    item?.photo_mode === 'own' ? { id: item.photo_id } : item?.photo_mode || null
   );
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeUnpicked, setPlaceUnpicked] = useState(false);
@@ -36,6 +40,8 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
       on_date: date || null,
       at_time: time || null,
       place,
+      // "Our photos" with none picked is the same as not choosing.
+      photo: photo?.id === null ? null : photo,
     });
     saving.current = false;
     setSubmitting(false);
@@ -44,6 +50,7 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
       setText('');
       setTime('');
       setPlace(null);
+      setPhoto(null);
       textInput.current?.focus();
     }
   }
@@ -93,6 +100,7 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
         }}
         onPick={(picked) => {
           setPlace(picked);
+          setPhoto(null); // chosen for the old place
           setPlaceQuery('');
           setPlaceUnpicked(false);
         }}
@@ -102,6 +110,7 @@ export function PlanItemForm({ item, onSubmit, onCancel, onDelete }) {
           Press Find and pick the place, or empty the Place box.
         </p>
       )}
+      {place && <PhotoChoice value={photo} onChange={setPhoto} />}
       <div className="plan-form-foot">
         {date || time ? (
           <button

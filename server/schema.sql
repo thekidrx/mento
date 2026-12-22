@@ -72,7 +72,18 @@ CREATE TABLE IF NOT EXISTS list_items (
   at_time TEXT,
   place_name TEXT,
   place_lat REAL,
-  place_lng REAL
+  place_lng REAL,
+  photo_mode TEXT,
+  photo_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS place_photos (
+  place_key TEXT PRIMARY KEY,
+  image_url TEXT,
+  credit TEXT,
+  license TEXT,
+  page_url TEXT,
+  checked_at_ms INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS photos (

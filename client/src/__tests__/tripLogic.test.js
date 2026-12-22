@@ -4,9 +4,11 @@ import {
   curveBetween,
   groupStops,
   isSamePlace,
+  isTooSlow,
   linePrefix,
   playback,
   routeLine,
+  stopMs,
   travelMs,
   tripStops,
 } from '../pages/tripLogic';
@@ -93,6 +95,20 @@ describe('groupStops', () => {
   it('gives stops at the same place one marker', () => {
     const stops = [[0, 0], [1, 1], [0, 0]].map((lngLat, i) => ({ number: i + 1, lngLat }));
     expect(groupStops(stops).map((g) => g.indexes)).toEqual([[0, 2], [1]]);
+  });
+});
+
+describe('at a stop', () => {
+  it('stays longer when there is a photo to look at', () => {
+    expect(stopMs(true)).toBe(6000);
+    expect(stopMs(false)).toBe(4000);
+  });
+
+  it('notices when the map cannot keep up', () => {
+    expect(isTooSlow(60, 1000)).toBe(false);
+    expect(isTooSlow(20, 1500)).toBe(true);
+    expect(isTooSlow(0, 1500)).toBe(true);
+    expect(isTooSlow(0, 0)).toBe(false);
   });
 });
 

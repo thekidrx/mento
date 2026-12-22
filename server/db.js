@@ -12,6 +12,8 @@ const ADDED_COLUMNS = [
   { table: 'list_items', column: 'place_name', type: 'TEXT' },
   { table: 'list_items', column: 'place_lat', type: 'REAL' },
   { table: 'list_items', column: 'place_lng', type: 'REAL' },
+  { table: 'list_items', column: 'photo_mode', type: 'TEXT' },
+  { table: 'list_items', column: 'photo_id', type: 'INTEGER' },
 ];
 
 function addMissingColumns(db) {

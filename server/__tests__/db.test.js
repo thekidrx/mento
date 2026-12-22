@@ -64,6 +64,8 @@ describe('upgrading a database that already holds lists', () => {
           place_name: null,
           place_lat: null,
           place_lng: null,
+          photo_mode: null,
+          photo_id: null,
         }))
       );
       db.close();
@@ -80,7 +82,7 @@ describe('upgrading a database that already holds lists', () => {
 
     const db = createDb(file);
     expect(db.prepare('SELECT * FROM list_items WHERE id = 1').get()).toMatchObject({
-      text: 'Milk', on_date: '2027-01-15', at_time: '13:00', place_name: null, place_lat: null,
+      text: 'Milk', on_date: '2027-01-15', at_time: '13:00', place_name: null, place_lat: null, photo_mode: null,
     });
     db.close();
   });

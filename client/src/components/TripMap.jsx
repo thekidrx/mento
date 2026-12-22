@@ -1,12 +1,15 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { api } from '../api';
 import { dateRangeLabel, formatDay, formatTime } from '../pages/timelineLogic';
 import {
   START,
   curveBetween,
   groupStops,
+  isTooSlow,
   linePrefix,
   playback,
   routeLine,
+  stopMs,
   travelMs,
   tripStops,
 } from '../pages/tripLogic';
@@ -15,15 +18,27 @@ import {
   ChevronRightIcon,
   CloseIcon,
   PauseIcon,
+  PhotoIcon,
   PinIcon,
   PlayIcon,
 } from './Icons';
+import { StopPhoto, stopPhotoUrl } from './StopPhoto';
 
 // Free and needs no account: https://openfreemap.org
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/bright';
 const LOAD_TIMEOUT_MS = 20000;
-const STOP_MS = 3000;
-const STOP_ZOOM = 14.5;
+const TRAVEL_ZOOM = 14.5;
+// Buildings grow from flat to full height between these two zooms, so they
+// rise as the map moves in on a stop.
+const STOP_VIEW = { zoom: 16, pitch: 58 };
+const FLAT_VIEW = { pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } };
+const TILT_MS = 1300;
+const PHOTO_DELAY_MS = 1000;
+const CIRCLE_DEGREES = 50;
+const CIRCLE_MS = 9000;
+const SPEED_CHECK_MS = 1500;
+// The part of the map the photo covers, which pushes the stop down below it.
+const PHOTO_SHARE = 0.5;
 const WHOLE_TRIP = { padding: 56, maxZoom: 15 };
 const ROUTE_COLOR = '#c93a74';
 
@@ -47,6 +62,47 @@ function boundsOf(stops) {
   ];
 }
 
+function addBuildings(map) {
+  if (!map.getSource('openmaptiles')) return;
+  map.setLight({ anchor: 'viewport', color: '#fff', intensity: 0.2 });
+  const firstLabel = map.getStyle().layers.find((layer) => layer.type === 'symbol');
+  map.addLayer(
+    {
+      id: 'trip-buildings',
+      type: 'fill-extrusion',
+      source: 'openmaptiles',
+      'source-layer': 'building',
+      minzoom: 14,
+      filter: ['!', ['has', 'hide_3d']],
+      paint: {
+        'fill-extrusion-color': '#e9d5dc',
+        'fill-extrusion-opacity': 0.85,
+        'fill-extrusion-base': [
+          'interpolate', ['linear'], ['zoom'],
+          TRAVEL_ZOOM, 0,
+          STOP_VIEW.zoom, ['coalesce', ['get', 'render_min_height'], 0],
+        ],
+        'fill-extrusion-height': [
+          'interpolate', ['linear'], ['zoom'],
+          TRAVEL_ZOOM, 0,
+          STOP_VIEW.zoom, ['coalesce', ['get', 'render_height'], 5],
+        ],
+      },
+    },
+    firstLabel?.id
+  );
+}
+
+// The camera for the whole trip, seen flat from above. Worked out with no
+// padding, then put back before anything is drawn, so nothing jumps.
+function wholeTripView(map, stops) {
+  const padding = map.getPadding();
+  map.setPadding(FLAT_VIEW.padding);
+  const { center, zoom } = map.cameraForBounds(boundsOf(stops), WHOLE_TRIP);
+  map.setPadding(padding);
+  return { ...FLAT_VIEW, center, zoom };
+}
+
 function addRoute(map, stops) {
   const layout = { 'line-cap': 'round', 'line-join': 'round' };
   map.addSource('trip-route', { type: 'geojson', data: lineData(routeLine(stops)) });
@@ -67,7 +123,7 @@ function addRoute(map, stops) {
   });
 }
 
-export function TripMap({ title, items, nowIds, onClose }) {
+export function TripMap({ listId, title, items, nowIds, onClose }) {
   // Fixed on opening, so a change by the other person cannot move the stops
   // in the middle of the animation.
   const [stops] = useState(() => tripStops(items));
@@ -79,6 +135,10 @@ export function TripMap({ title, items, nowIds, onClose }) {
   const [attempt, setAttempt] = useState(0);
   const [tilesFailing, setTilesFailing] = useState(false);
   const [arrivedAt, setArrivedAt] = useState(START.index);
+  const [photos, setPhotos] = useState({});
+  const [photoOut, setPhotoOut] = useState(false); // long enough at the stop to show it
+  const [photoHidden, setPhotoHidden] = useState(false);
+  const tooSlow = useRef(false);
   const container = useRef(null);
   const closeButton = useRef(null);
   const drawn = useRef(null); // { map, traveller, markers } once the map is up
@@ -89,6 +149,36 @@ export function TripMap({ title, items, nowIds, onClose }) {
   const ready = status === 'ready';
   const arrived = arrivedAt === trip.index;
   const stop = trip.index === -1 ? null : stops[trip.index];
+  const photo = stop ? photos[stop.id] : undefined;
+  const hasPhoto = Boolean(photo);
+
+  useEffect(() => {
+    let closed = false;
+    api
+      .getStopPhotos(listId)
+      .then((found) => {
+        if (!closed) setPhotos(found);
+      })
+      // The trip plays just as well without photos.
+      .catch((err) => console.warn('Trip photos could not load:', err.message));
+    return () => {
+      closed = true;
+    };
+  }, [listId]);
+
+  // Fetches the next photo ahead of time, so it is ready on arrival.
+  useEffect(() => {
+    const upcoming = photos[stops[trip.index + 1]?.id];
+    if (!upcoming) return;
+    const image = new Image();
+    image.referrerPolicy = 'no-referrer';
+    image.src = stopPhotoUrl(upcoming);
+  }, [photos, trip.index]);
+
+  // A picture that will not load is treated as if there were none.
+  function dropPhoto(id) {
+    setPhotos(({ [id]: dropped, ...rest }) => rest);
+  }
 
   // Take focus on open, hand it back on close, and stop the page behind scrolling.
   useEffect(() => {
@@ -154,6 +244,7 @@ export function TripMap({ title, items, nowIds, onClose }) {
           if (closed || settled) return;
           settled = true;
           clearTimeout(timer);
+          addBuildings(map);
           addRoute(map, stops);
 
           const markers = groupStops(stops).map(({ lngLat, indexes }) => {
@@ -209,11 +300,9 @@ export function TripMap({ title, items, nowIds, onClose }) {
       dot.hidden = true;
       travelled(trip.finished ? routeLine(stops) : []);
       if (cameFrom !== -1) {
-        map.fitBounds(boundsOf(stops), {
-          ...WHOLE_TRIP,
-          duration: instant ? 0 : 2000,
-          essential: true,
-        });
+        const view = wholeTripView(map, stops);
+        if (instant) map.jumpTo(view);
+        else map.easeTo({ ...view, duration: 2000, essential: true });
       }
       setArrivedAt(-1);
       return undefined;
@@ -232,13 +321,19 @@ export function TripMap({ title, items, nowIds, onClose }) {
     }
 
     if (instant) {
-      map.jumpTo({ center: target, zoom: STOP_ZOOM });
       arrive();
       return undefined;
     }
 
     const duration = travelling ? travelMs(stops[index - 1].lngLat, target) : 1500;
-    map.flyTo({ center: target, zoom: STOP_ZOOM, duration, easing: ease, essential: true });
+    map.flyTo({
+      ...FLAT_VIEW,
+      center: target,
+      zoom: TRAVEL_ZOOM,
+      duration,
+      easing: ease,
+      essential: true,
+    });
 
     const done = travelling ? routeLine(stops.slice(0, index)) : [];
     const leg = travelling ? curveBetween(stops[index - 1].lngLat, target) : null;
@@ -269,9 +364,72 @@ export function TripMap({ title, items, nowIds, onClose }) {
   // Stays a moment at each stop, then moves on.
   useEffect(() => {
     if (!trip.playing || !arrived) return undefined;
-    const timer = setTimeout(() => dispatch({ type: 'next' }), STOP_MS);
+    const timer = setTimeout(() => dispatch({ type: 'next' }), stopMs(hasPhoto));
     return () => clearTimeout(timer);
-  }, [trip.playing, trip.index, arrived]);
+  }, [trip.playing, trip.index, arrived, hasPhoto]);
+
+  // On arrival, moves in on the stop and tilts so the buildings rise. The stop
+  // sits lower on the screen when a photo is about to cover the top.
+  const makeRoom = hasPhoto && !photoHidden;
+  useEffect(() => {
+    if (!ready || !arrived || trip.index === -1) return;
+    const { map } = drawn.current;
+    const top = makeRoom ? Math.round(container.current.clientHeight * PHOTO_SHARE) : 0;
+    const view = {
+      ...STOP_VIEW,
+      center: stops[trip.index].lngLat,
+      padding: { ...FLAT_VIEW.padding, top },
+    };
+    if (wantsLessMotion()) map.jumpTo(view);
+    else map.easeTo({ ...view, duration: TILT_MS, essential: true });
+  }, [ready, arrived, trip.index, makeRoom]);
+
+  useEffect(() => {
+    setPhotoOut(false);
+    setPhotoHidden(false);
+    if (!arrived || trip.index === -1) return undefined;
+    const timer = setTimeout(() => setPhotoOut(true), wantsLessMotion() ? 0 : PHOTO_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [arrived, trip.index]);
+
+  // Circles the stop slowly while playing, unless the phone cannot keep up.
+  useEffect(() => {
+    if (!ready || !arrived || !trip.playing || trip.index === -1) return undefined;
+    if (tooSlow.current || wantsLessMotion()) return undefined;
+    const { map } = drawn.current;
+    let circling = false;
+    let frames = 0;
+    let speedCheck = 0;
+    const countFrame = () => {
+      frames += 1;
+    };
+    const timer = setTimeout(() => {
+      circling = true;
+      map.easeTo({
+        bearing: map.getBearing() + CIRCLE_DEGREES,
+        duration: CIRCLE_MS,
+        easing: (t) => t,
+        essential: true,
+      });
+      map.on('render', countFrame);
+      const startedAt = performance.now();
+      speedCheck = setTimeout(() => {
+        map.off('render', countFrame);
+        // A page in the background draws nothing, which says nothing about speed.
+        if (document.hidden || !map.isRotating()) return;
+        if (isTooSlow(frames, performance.now() - startedAt)) {
+          tooSlow.current = true;
+          map.stop();
+        }
+      }, SPEED_CHECK_MS);
+    }, TILT_MS + 50);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(speedCheck);
+      map.off('render', countFrame);
+      if (circling) map.stop();
+    };
+  }, [ready, arrived, trip.playing, trip.index, makeRoom]);
 
   useEffect(() => {
     drawn.current?.markers.forEach(({ element, indexes }) => {
@@ -316,6 +474,25 @@ export function TripMap({ title, items, nowIds, onClose }) {
               Try again
             </button>
           </div>
+        )}
+        {photo && arrived && photoOut && !photoHidden && (
+          <StopPhoto
+            key={stop.id}
+            photo={photo}
+            alt={stop.place_name}
+            onHide={() => setPhotoHidden(true)}
+            onError={() => dropPhoto(stop.id)}
+          />
+        )}
+        {photo && arrived && photoHidden && (
+          <button
+            type="button"
+            className="btn btn-soft trip-photo-show"
+            onClick={() => setPhotoHidden(false)}
+          >
+            <PhotoIcon size={18} />
+            <span>Show photo</span>
+          </button>
         )}
         {ready && tilesFailing && (
           <p className="trip-map-notice" role="status">The map pictures are not loading right now.</p>

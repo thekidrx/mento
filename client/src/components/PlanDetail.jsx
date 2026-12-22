@@ -316,6 +316,7 @@ export function PlanDetail({ listId, onBack }) {
       )}
       {showMap && (
         <TripMap
+          listId={listId}
           title={list.name}
           items={list.items}
           nowIds={nowIds}

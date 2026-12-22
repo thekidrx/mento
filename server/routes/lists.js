@@ -53,7 +53,7 @@ function cleanPlace(place) {
   return { name: name.value, lat: place.lat, lng: place.lng };
 }
 
-function createListsRouter(db) {
+function createListsRouter(db, { placePhotos }) {
   const router = express.Router();
 
   function findList(id) {
@@ -93,6 +93,20 @@ function createListsRouter(db) {
       return null;
     }
     return result.value;
+  }
+
+  // Reads which photo the trip map shows for an item: null for automatic,
+  // 'none', or { id } for one of their own. Returns { mode, id } or { error }.
+  function cleanPhoto(photo, item) {
+    if (photo === undefined || photo === null) return { mode: null, id: null };
+    if (photo === 'none') return { mode: 'none', id: null };
+    const { id } = photo;
+    // The item's current photo is always accepted: if it has been deleted
+    // since, that must not stop the rest of the item from being edited.
+    const exists =
+      Number.isInteger(id) &&
+      ((item && item.photo_id === id) || db.prepare('SELECT 1 FROM photos WHERE id = ?').get(id));
+    return exists ? { mode: 'own', id } : { error: 'That photo is not available' };
   }
 
   router.get('/', (req, res) => {
@@ -169,6 +183,39 @@ function createListsRouter(db) {
     return res.json({ ...list, items });
   });
 
+  // The photo to show at each stop of the trip map, by item id. Stops without
+  // one are left out.
+  router.get('/:id/stop-photos', async (req, res, next) => {
+    try {
+      const list = findList(req.params.id);
+      if (!list) return res.status(404).json({ error: 'List not found' });
+      const stops = db
+        .prepare(
+          `SELECT list_items.*, photos.id AS own_photo_id, photos.caption
+           FROM list_items
+           LEFT JOIN photos ON photos.id = list_items.photo_id AND list_items.photo_mode = 'own'
+           WHERE list_items.list_id = ? AND on_date IS NOT NULL AND place_name IS NOT NULL
+             AND photo_mode IS NOT 'none'
+           ORDER BY on_date, at_time, list_items.id`
+        )
+        .all(list.id);
+      const automatic = stops
+        .filter((stop) => stop.own_photo_id === null)
+        .map((stop) => ({
+          id: stop.id, name: stop.place_name, lat: stop.place_lat, lng: stop.place_lng,
+        }));
+      const photos = await placePhotos.find(automatic);
+      for (const stop of stops) {
+        if (stop.own_photo_id !== null) {
+          photos[stop.id] = { source: 'own', photo_id: stop.own_photo_id, caption: stop.caption };
+        }
+      }
+      return res.json(photos);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   router.post('/:id/items', (req, res) => {
     const list = findList(req.params.id);
     if (!list) {
@@ -180,11 +227,14 @@ function createListsRouter(db) {
     if (when.error) return res.status(400).json({ error: when.error });
     const place = cleanPlace(req.body.place);
     if (place.error) return res.status(400).json({ error: place.error });
+    const photo = cleanPhoto(place.name ? req.body.photo : null);
+    if (photo.error) return res.status(400).json({ error: photo.error });
     const inserted = db
       .prepare(
         `INSERT INTO list_items
-           (list_id, text, on_date, at_time, place_name, place_lat, place_lng, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (list_id, text, on_date, at_time, place_name, place_lat, place_lng,
+            photo_mode, photo_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         list.id,
@@ -194,6 +244,8 @@ function createListsRouter(db) {
         place.name,
         place.lat,
         place.lng,
+        photo.mode,
+        photo.id,
         req.session.userId
       );
     return res.status(201).json(findItem(list.id, inserted.lastInsertRowid));
@@ -220,11 +272,30 @@ function createListsRouter(db) {
           ? { name: item.place_name, lat: item.place_lat, lng: item.place_lng }
           : cleanPlace(req.body.place);
       if (place.error) return res.status(400).json({ error: place.error });
+      let photo = { mode: null, id: null };
+      if (place.name) {
+        photo =
+          req.body.photo === undefined
+            ? { mode: item.photo_mode, id: item.photo_id }
+            : cleanPhoto(req.body.photo, item);
+      }
+      if (photo.error) return res.status(400).json({ error: photo.error });
       db.prepare(
         `UPDATE list_items
-         SET text = ?, on_date = ?, at_time = ?, place_name = ?, place_lat = ?, place_lng = ?
+         SET text = ?, on_date = ?, at_time = ?, place_name = ?, place_lat = ?, place_lng = ?,
+             photo_mode = ?, photo_id = ?
          WHERE id = ?`
-      ).run(text, when.date, when.time, place.name, place.lat, place.lng, item.id);
+      ).run(
+        text,
+        when.date,
+        when.time,
+        place.name,
+        place.lat,
+        place.lng,
+        photo.mode,
+        photo.id,
+        item.id
+      );
       return res.json(findItem(list.id, item.id));
     }
     const { checked } = req.body;

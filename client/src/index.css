@@ -1668,6 +1668,303 @@ button.month-grid-cell:hover {
   text-align: center;
 }
 
+/* ---------- Photo booth ---------- */
+
+.photos-actions,
+.booth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.booth-actions {
+  justify-content: center;
+  margin: 18px 0 10px;
+}
+
+.booth-actions a {
+  text-decoration: none;
+}
+
+.booth-page {
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.booth-heading .btn {
+  margin: 0 0 6px -14px;
+  padding: 8px 14px;
+}
+
+.booth-frame {
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, #d9558a, var(--primary));
+  box-shadow: var(--shadow);
+}
+
+.booth-sign {
+  padding-bottom: 10px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.booth-stage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  /* The whole booth and the button below it should fit on one screen. Set
+     through the width, so the preview keeps the exact shape of the photos. */
+  width: min(100%, calc(58dvh * 4 / 3));
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #2b1a22;
+}
+
+.booth-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.booth-curtain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 51%;
+  background: repeating-linear-gradient(90deg, #a3245a 0 14px, #b93069 14px 28px, #8f1d4d 28px 34px);
+  transition: transform 1s cubic-bezier(0.6, 0, 0.3, 1);
+}
+
+.booth-curtain.left {
+  left: 0;
+  transform: translateX(-94%);
+}
+
+.booth-curtain.right {
+  right: 0;
+  transform: translateX(94%);
+}
+
+.booth-stage.closed .booth-curtain {
+  transform: none;
+}
+
+.booth-stage-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-align: center;
+  text-shadow: 0 1px 6px rgba(43, 26, 34, 0.8);
+  animation: booth-fade-in 0.4s ease-out 0.5s backwards;
+}
+
+.booth-number {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: clamp(6rem, 26vw, 11rem);
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 4px 24px rgba(43, 26, 34, 0.55);
+  animation: booth-number 1s ease-out both;
+}
+
+.booth-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  animation: booth-flash 0.7s ease-out;
+}
+
+.booth-lamps {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.booth-lamp {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.booth-lamp.on {
+  background: #ffe9a8;
+  box-shadow: 0 0 10px #ffe9a8;
+}
+
+.booth-page .banner,
+.booth-camera-error {
+  margin-top: 16px;
+}
+
+.booth-camera-error {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.booth-people {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.booth-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.booth-person:not(.here) .avatar {
+  opacity: 0.4;
+}
+
+.booth-person.ready {
+  border-color: var(--mint-600);
+  background: var(--mint-100);
+}
+
+.booth-person-status {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.booth-hint {
+  margin-top: 12px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.booth-result {
+  text-align: center;
+}
+
+.booth-result-title {
+  margin-bottom: 14px;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  outline: none;
+}
+
+.booth-slot {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 420px);
+  height: 14px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: #2b1a22;
+  box-shadow: inset 0 -3px 6px rgba(255, 255, 255, 0.15);
+}
+
+.booth-chute {
+  width: min(92%, 390px);
+  margin: -7px auto 0;
+  padding: 0 10px 18px;
+  overflow: hidden;
+}
+
+.booth-strip {
+  position: relative;
+  box-shadow: var(--shadow);
+  animation: booth-slide-out 2.6s cubic-bezier(0.25, 0.7, 0.3, 1) both;
+}
+
+.booth-strip img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Laid over each picture and faded away, like film coming up. */
+.booth-develop {
+  position: absolute;
+  background: #e9dccb;
+  /* Covers the hairline that rounding can leave at the edges. */
+  box-shadow: 0 0 0 1px #e9dccb;
+  opacity: 0;
+  animation: booth-develop 2.4s ease-in-out backwards;
+}
+
+@keyframes booth-number {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.75;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes booth-flash {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes booth-slide-out {
+  from {
+    transform: translateY(-101%);
+  }
+}
+
+@keyframes booth-develop {
+  from {
+    opacity: 0.97;
+  }
+}
+
+@keyframes booth-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booth-number,
+  .booth-flash,
+  .booth-develop {
+    animation: none;
+  }
+
+  .booth-strip {
+    animation: booth-fade-in 0.6s ease-out both;
+  }
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 900px) {

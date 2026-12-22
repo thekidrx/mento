@@ -34,6 +34,21 @@ function blobToBase64(blob) {
   });
 }
 
+export async function canvasToJpeg(canvas, quality) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+  if (!blob) throw new Error("Couldn't prepare the photo");
+  return blobToBase64(blob);
+}
+
+export function loadImageUrl(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Couldn't load the photos"));
+    image.src = url;
+  });
+}
+
 // Shrinks an image file to a JPEG no larger than maxSide on its long edge and
 // resolves to its base64 data. Drawing through a canvas applies the camera's
 // rotation and drops all embedded metadata, including location.

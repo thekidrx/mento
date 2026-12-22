@@ -7,6 +7,7 @@ const { createEventsRouter } = require('./routes/events');
 const { createNotesRouter } = require('./routes/notes');
 const { createListsRouter } = require('./routes/lists');
 const { createPhotosRouter, photosBodyError } = require('./routes/photos');
+const { createBoothRouter } = require('./routes/booth');
 const { createWordleRouter } = require('./routes/wordle');
 const { createUsersRouter } = require('./routes/users');
 const { createSudokuRouter } = require('./routes/sudoku');
@@ -35,6 +36,13 @@ function createApp(db, options = {}) {
       requireAuth,
       express.json({ limit: '8mb' }),
       createPhotosRouter(db, options.photosDir),
+      photosBodyError
+    );
+    app.use(
+      '/api/booth',
+      requireAuth,
+      express.json({ limit: '8mb' }),
+      createBoothRouter(db, options.photosDir, { now: options.now }),
       photosBodyError
     );
   }

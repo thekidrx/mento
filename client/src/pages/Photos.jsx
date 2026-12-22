@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, thumbUrl } from '../api';
+import { BoothPage } from './Booth';
 import { CuteCat } from '../components/CuteCat';
-import { PlusIcon } from '../components/Icons';
+import { CameraIcon, PlusIcon } from '../components/Icons';
 import { PhotoUploader } from '../components/PhotoUploader';
 import { PhotoViewer } from '../components/PhotoViewer';
 import { useRefreshOnVisible } from '../components/useRefreshOnVisible';
@@ -14,6 +15,7 @@ export function PhotosPage({ currentUserId }) {
   const [notice, setNotice] = useState('');
   const [batch, setBatch] = useState(null);
   const [openPhotoId, setOpenPhotoId] = useState(null);
+  const [boothOpen, setBoothOpen] = useState(false);
   const fileInput = useRef(null);
   const nextBatchId = useRef(1);
   // Thumbnails that already triggered a reload, so a missing file cannot loop.
@@ -56,6 +58,18 @@ export function PhotosPage({ currentUserId }) {
     loadPhotos();
   }
 
+  if (boothOpen) {
+    return (
+      <BoothPage
+        currentUserId={currentUserId}
+        onClose={() => {
+          setBoothOpen(false);
+          loadPhotos();
+        }}
+      />
+    );
+  }
+
   const groups = groupByMonth(photos);
 
   return (
@@ -65,15 +79,26 @@ export function PhotosPage({ currentUserId }) {
           <h1 className="page-title">Photos</h1>
           <p className="page-subtitle">Our memories, month by month.</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={batch !== null}
-          onClick={() => fileInput.current.click()}
-        >
-          <PlusIcon size={18} />
-          <span>Add photos</span>
-        </button>
+        <div className="photos-actions">
+          <button
+            type="button"
+            className="btn btn-soft"
+            disabled={batch !== null}
+            onClick={() => setBoothOpen(true)}
+          >
+            <CameraIcon size={18} />
+            <span>Photo booth</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={batch !== null}
+            onClick={() => fileInput.current.click()}
+          >
+            <PlusIcon size={18} />
+            <span>Add photos</span>
+          </button>
+        </div>
         <input
           ref={fileInput}
           type="file"

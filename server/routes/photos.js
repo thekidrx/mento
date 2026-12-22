@@ -1,26 +1,17 @@
-const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
-const path = require('path');
 const { pipeline } = require('stream');
 const { decodeJpeg, isValidTakenOn, cleanCaption, MAX_CAPTION_LENGTH } = require('../photoValidation');
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_THUMB_BYTES = 300 * 1024;
-
-// Columns are named one by one so file_key can never reach a response.
-const PHOTO_SELECT = `SELECT photos.id, photos.taken_on, photos.caption, photos.created_by,
-         photos.created_at, users.display_name
-  FROM photos
-  JOIN users ON users.id = photos.created_by`;
+const {
+  createPhotoStore,
+  PHOTO_SELECT,
+  MAX_IMAGE_BYTES,
+  MAX_THUMB_BYTES,
+} = require('../photoStore');
 
 function createPhotosRouter(db, photosDir) {
   const router = express.Router();
-  fs.mkdirSync(photosDir, { recursive: true });
-
-  function publicPhoto(id) {
-    return db.prepare(`${PHOTO_SELECT} WHERE photos.id = ?`).get(id);
-  }
+  const { publicPhoto, filePaths, add } = createPhotoStore(db, photosDir);
 
   // Sends the error response and returns null when a field is unusable.
   function readJpeg(res, value, maxBytes) {
@@ -68,27 +59,14 @@ function createPhotosRouter(db, photosDir) {
     const details = readDetails(req, res);
     if (!details.ok) return;
 
-    // The name comes from the server only, never from the request.
-    const fileKey = crypto.randomBytes(16).toString('hex');
-    const imagePath = path.join(photosDir, `${fileKey}.jpg`);
-    const thumbPath = path.join(photosDir, `${fileKey}.thumb.jpg`);
-
-    let id;
-    try {
-      fs.writeFileSync(imagePath, image);
-      fs.writeFileSync(thumbPath, thumb);
-      id = db
-        .prepare(
-          'INSERT INTO photos (file_key, taken_on, caption, created_by) VALUES (?, ?, ?, ?)'
-        )
-        .run(fileKey, details.taken_on, details.caption, req.session.userId).lastInsertRowid;
-    } catch (err) {
-      // Without a row nothing points at these files, so do not leave them behind.
-      fs.rmSync(imagePath, { force: true });
-      fs.rmSync(thumbPath, { force: true });
-      throw err;
-    }
-    res.status(201).json(publicPhoto(id));
+    const photo = add({
+      image,
+      thumb,
+      takenOn: details.taken_on,
+      caption: details.caption,
+      userId: req.session.userId,
+    });
+    res.status(201).json(photo);
   });
 
   // The full row, including file_key. Only a plain number can match, so
@@ -96,13 +74,6 @@ function createPhotosRouter(db, photosDir) {
   function findPhoto(id) {
     if (!/^\d+$/.test(id)) return undefined;
     return db.prepare('SELECT * FROM photos WHERE id = ?').get(id);
-  }
-
-  function filePaths(row) {
-    return {
-      image: path.join(photosDir, `${row.file_key}.jpg`),
-      thumb: path.join(photosDir, `${row.file_key}.thumb.jpg`),
-    };
   }
 
   function sendFile(which) {

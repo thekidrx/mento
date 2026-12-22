@@ -34,6 +34,19 @@ export function thumbUrl(id) {
   return `${BASE}/photos/${id}/thumb`;
 }
 
+export function boothShotUrl(roundId, userId, shot) {
+  return `${BASE}/booth/rounds/${roundId}/shots/${userId}/${shot}`;
+}
+
+// The booth checks in every second, so a stuck request must give up quickly.
+const boothRequest = (path, body, options = {}) =>
+  request(`/booth${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+    ...options,
+  });
+
 export const api = {
   login: (username, password) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
@@ -67,6 +80,17 @@ export const api = {
   updatePhoto: (id, details) =>
     request(`/photos/${id}`, { method: 'PUT', body: JSON.stringify(details) }),
   deletePhoto: (id) => request(`/photos/${id}`, { method: 'DELETE' }),
+  enterBooth: (deviceId) => boothRequest('/enter', { deviceId }),
+  syncBooth: (deviceId) => boothRequest('/sync', { deviceId }),
+  setBoothReady: (deviceId, ready) => boothRequest('/ready', { deviceId, ready }),
+  // keepalive lets this finish even when the page is closing.
+  leaveBooth: (deviceId) => boothRequest('/leave', { deviceId }, { keepalive: true }),
+  sendBoothShot: (deviceId, roundId, shot, image) =>
+    boothRequest(`/rounds/${roundId}/shots/${shot}`, { deviceId, image }, {
+      signal: AbortSignal.timeout(15000),
+    }),
+  saveBoothStrip: (roundId, strip) =>
+    boothRequest(`/rounds/${roundId}/save`, strip, { signal: AbortSignal.timeout(60000) }),
   getUsers: () => request('/users'),
   getWordleToday: () => request('/wordle/today'),
   submitWordleGuess: (guess) =>
